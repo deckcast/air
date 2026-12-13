@@ -670,7 +670,7 @@ void MainWindow::show_connections() {
         ui::TextField* backline_token;
         ui::TextField* backline_channel;
     };
-    auto dialog = std::make_unique<ui::Dialog>("Connections", 520);
+    auto dialog = std::make_unique<ui::Dialog>("Connections", 520.0f);
     auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
     body.set_padding(ui::Insets::all(12)).set_align(ui::Align::stretch);
     auto fields = std::make_shared<Fields>();
