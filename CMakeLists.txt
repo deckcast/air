@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Top-level build file for DeckCast Air, the broadcast and radio automation program of the DeckCast suite.
+cmake_minimum_required(VERSION 3.25)
+
+project(deckcast-air
+  VERSION 0.1.0
+  DESCRIPTION "DeckCast Air: radio automation, live assist and streaming"
+  LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(AIR_BUILD_TESTS "Build the GoogleTest executables of Air" ON)
+option(AIR_BUILD_BENCHMARKS "Build the Google Benchmark executables of Air" OFF)
+option(AIR_BUILD_APP "Build the Air window program" ON)
+
+# Core is a git submodule. Its own tests, benchmarks and examples are not built here: core's CI
+# runs them. Its options are set as normal variables, which its option() calls keep (CMP0077).
+if(NOT EXISTS "${PROJECT_SOURCE_DIR}/external/core/CMakeLists.txt")
+  message(FATAL_ERROR "external/core is empty. Run: git submodule update --init --recursive")
+endif()
+set(DC_BUILD_TESTS OFF)
+set(DC_BUILD_BENCHMARKS OFF)
+set(DC_BUILD_EXAMPLES OFF)
+set(DC_BUILD_UI ${AIR_BUILD_APP})
+# Only the core libraries that Air uses. CMake adds the libraries that they need.
+set(DC_LIBRARIES "audio;dsp;media;net")
+if(AIR_BUILD_APP)
+  list(APPEND DC_LIBRARIES ui)
+endif()
+# The decks read audio files through dc_media (FFmpeg). dc_net (libcurl) connects to the media
+# server (DeckCast Keep) and, later, to the station server (DeckCast Backline).
+set(DC_WITH_FFMPEG ON)
+set(DC_WITH_NET ON)
+add_subdirectory(external/core EXCLUDE_FROM_ALL)
+
+list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake" "${PROJECT_SOURCE_DIR}/external/core/cmake")
+include(AirDependencies)
+include(AirLibrary)
+
+if(AIR_BUILD_TESTS)
+  enable_testing()
+  include(GoogleTest)
+endif()
+
+add_subdirectory(libs/engine)
+if(AIR_BUILD_APP)
+  add_subdirectory(app)
+endif()
+
+# The About data: the version, the repository, the licence text and the third-party components with their notices.
+# See external/core/docs/about.md.
+if(AIR_BUILD_APP)
+  dc_add_about(deckcast-air
+    FUNCTION dc::air::about_info
+    PRODUCT "DeckCast Air"
+    VERSION ${PROJECT_VERSION}
+    DESCRIPTION "Radio automation, live assist and streaming"
+    REPOSITORY https://github.com/deckcast/air
+    LICENSE GPL-3.0-or-later
+    LICENSE_FILE ${PROJECT_SOURCE_DIR}/LICENSE)
+endif()

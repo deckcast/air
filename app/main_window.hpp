@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#pragma once
+
+/// @file
+/// The main window of Air: the menu bar, the header with the view tabs, the clock and the segment timer,
+/// the views, and the status bar with the connection states. See docs/window.md.
+
+#include "media.hpp"
+
+#include <deckcast/air/backline.hpp>
+#include <deckcast/air/segment_clock.hpp>
+#include <deckcast/air/settings.hpp>
+#include <deckcast/air/studio.hpp>
+#include <deckcast/base/about.hpp>
+#include <deckcast/ui/ui.hpp>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace dc::net {
+class HttpClient;
+}
+
+namespace dc::air::app {
+
+/// The views. Each view is a layout for one task of the presenter. Ctrl+1 to Ctrl+4 switch them.
+enum class View {
+    auto_dj,         ///< Auto DJ: the rotation and the transitions.
+    requests_decks,  ///< Requests and decks: the decks, the carts, the queue and the library.
+    live_talk,       ///< Live talk: the mic, guests and calls (milestone 4).
+    vinyl,           ///< Vinyl: two DJ decks as in Floor (milestone 7).
+};
+
+/// The number of views.
+inline constexpr usize kViewCount = 4;
+
+/// Gives the name of a view, for example "Requests and decks".
+[[nodiscard]] std::string_view view_name(View view) noexcept;
+
+/// Runs a function on the UI thread later.
+using Post = std::function<void(std::function<void()>)>;
+
+/// Makes the HTTP client for the media server and the station server. An empty function means no network.
+using ClientFactory = std::function<std::shared_ptr<net::HttpClient>()>;
+
+/// Gives the time of the wall clock. The screenshot uses a fixed time.
+using WallClock = std::function<std::chrono::system_clock::time_point()>;
+
+/// The main window. Call all functions on the UI thread.
+class MainWindow {
+public:
+    /// Builds the window in the root. The studio and the resolver must exist as long as the window.
+    MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver, Settings settings,
+               std::filesystem::path settings_file, Post post, ClientFactory clients);
+
+    /// Stops the connection checks.
+    ~MainWindow();
+
+    MainWindow(const MainWindow&) = delete;
+    MainWindow& operator=(const MainWindow&) = delete;
+
+    /// Shows a view.
+    void show_view(View view);
+
+    /// Gives the view on the screen.
+    [[nodiscard]] View view() const noexcept { return view_; }
+
+    /// Adds files and folders to the library.
+    void add_to_library(const std::vector<std::filesystem::path>& paths);
+
+    /// Replaces the library and the carts, for the demo.
+    void set_media(std::vector<Track> library, std::vector<Track> carts);
+
+    /// Adds a library item to the end of the queue.
+    void queue_library_item(usize index);
+
+    /// Starts a segment of a number of minutes.
+    void start_segment(int minutes);
+
+    /// Runs the studio automation and updates the decks, the clocks and the tables.
+    void tick();
+
+    /// Handles a shortcut key. Gives true when it used the key.
+    bool handle_key(const ui::KeyEvent& event);
+
+    /// Sets the About data.
+    void set_about(AboutInfo about) { about_ = std::move(about); }
+
+    /// Sets the action of File › Quit.
+    void set_quit(std::function<void()> quit) { quit_ = std::move(quit); }
+
+    /// Sets the wall clock.
+    void set_wall_clock(WallClock clock) { clock_ = std::move(clock); }
+
+    /// Shows the states of the media server and the station server in the status bar.
+    void set_link_states(const std::string& keep, const std::string& backline);
+
+    /// Gives the rows of the queue table, for the tests.
+    [[nodiscard]] const ui::StringTableModel& queue_rows() const noexcept { return *queue_model_; }
+
+    /// Gives the text of the status bar, for the tests.
+    [[nodiscard]] const std::string& status_text() const noexcept { return status_; }
+
+    /// Shows the Connections dialog.
+    void show_connections();
+
+private:
+    /// The widgets of one deck.
+    struct DeckWidgets {
+        ui::Label* state{nullptr};
+        ui::Label* title{nullptr};
+        ui::Label* artist{nullptr};
+        ui::PositionBar* bar{nullptr};
+        ui::Label* remaining{nullptr};
+        ui::LevelMeter* meter{nullptr};
+    };
+
+    /// Builds the menu bar.
+    void build_menu(ui::Stack& frame);
+    /// Builds the header: the word mark, the view tabs, the clocks and the Auto DJ switch.
+    void build_header(ui::Stack& frame);
+    /// Builds the Requests and decks view.
+    void build_requests_decks(ui::Stack& page);
+    /// Builds the Auto DJ view.
+    void build_auto_dj(ui::Stack& page);
+    /// Builds the page of a view that a later milestone adds.
+    void build_plan(ui::Stack& page, View view, const char* plan);
+    /// Builds the panel of deck A or B.
+    void build_deck(ui::Grid& row, DeckId deck);
+    /// Updates the widgets of a deck.
+    void update_deck(DeckId deck);
+    /// Fills the queue table from the studio.
+    void refresh_queue();
+    /// Fills the library table.
+    void refresh_library();
+    /// Shows a message in the status bar.
+    void set_status(std::string text);
+    /// Shows the result of an engine call that failed.
+    void report(const Result<void>& result);
+    /// Gives the wall clock in ms since 1970.
+    [[nodiscard]] s64 now_ms() const;
+    /// Sets the crossfade mode and saves the settings.
+    void set_mode(CrossfadeMode mode);
+    /// Saves the settings file. A failure shows in the status bar.
+    void save();
+    /// Makes a new resolver and link from the settings, and checks the servers again.
+    void apply_connections();
+    /// The body of the connection check thread.
+    void check_main();
+    /// Asks for a new layout and a repaint.
+    void relayout();
+
+    ui::Root& root_;
+    Studio& studio_;
+    SwitchResolver& resolver_;
+    Settings settings_;
+    std::filesystem::path settings_file_;
+    Post post_;
+    ClientFactory clients_;
+    WallClock clock_;
+    AboutInfo about_;
+    std::function<void()> quit_;
+    View view_{View::requests_decks};
+    SegmentTimer segment_;
+    std::vector<Track> carts_;
+    s64 queue_version_{-1};
+    std::string status_;
+    std::string links_;
+
+    std::array<ui::ToggleButton*, kViewCount> tabs_{};
+    std::array<ui::Stack*, kViewCount> pages_{};
+    ui::Label* clock_label_{nullptr};
+    ui::Label* hour_label_{nullptr};
+    ui::Label* segment_label_{nullptr};
+    ui::Label* next_label_{nullptr};
+    ui::ToggleButton* auto_button_{nullptr};
+    ui::ToggleButton* auto_view_button_{nullptr};
+    ui::Label* on_air_label_{nullptr};
+    std::array<DeckWidgets, 2> decks_{};
+    ui::Label* aux_label_{nullptr};
+    ui::ProgressBar* aux_bar_{nullptr};
+    ui::Grid* cart_grid_{nullptr};
+    ui::SegmentedControl* mode_control_{nullptr};
+    ui::LevelMeter* program_meter_{nullptr};
+    std::shared_ptr<ui::StringTableModel> queue_model_;
+    ui::Table* queue_table_{nullptr};
+    std::shared_ptr<ui::StringTableModel> library_model_;
+    ui::Table* library_table_{nullptr};
+    ui::Label* auto_summary_{nullptr};
+    ui::StatusBar* status_bar_{nullptr};
+
+    // The connection checks run on their own thread, because a request can wait for seconds.
+    std::mutex check_mutex_;
+    std::condition_variable check_wake_;
+    bool check_stop_{false};
+    bool check_now_{true};
+    Settings check_settings_;  // The copy of the settings that the check thread reads.
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
+    std::thread checker_;
+};
+
+}  // namespace dc::air::app
