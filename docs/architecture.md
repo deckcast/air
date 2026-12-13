@@ -31,6 +31,27 @@ The engine has no user interface, so that a later headless radio engine for Deck
 
 The UI thread sends commands to the audio thread through a lock-free ring buffer and atomic values.
 
-## 4 Air in a station
+## 4 Standalone and connected modes
 
-When the station has DeckCast Backline, Air is its studio client. Air always plays from its own engine on the studio computer, so a failure of the server or the network does not stop the audio. See [connections.md](connections.md).
+Air works in two modes. The window and its controls are the same in both modes.
+
+| Mode | Where the audio plays | Use |
+| --- | --- | --- |
+| Standalone | The engine in the Air program, on this computer. | One studio computer. No server is necessary. |
+| Connected | A playout engine on another computer: the radio engine of DeckCast Backline. | A station with a playout server. Air is the full front end of that engine. |
+
+In connected mode, Air is not a remote viewer. Each control of Air operates the playout engine:
+
+- The deck controls: play, pause, cue, stop, eject, start next, the transitions and the carts.
+- The mix controls: the faders, the crossfader, the EQ and the gain of each deck.
+- The live controls: the jog wheel (scratch and seek), the pitch fader, pitch bend, loops and hot cues, from the screen or from a DJ controller.
+
+The engine does the transport and the time-stretch. Air sends each control event to the engine at once, on a low-latency link, and does not wait for the server. The engine sends back the deck positions, the waveforms and the meters, so the decks in Air move as the audio plays. Air never sends these events through the station server: it sends them directly to the engine.
+
+On-air protection applies in the two modes. A bump of the jog wheel does not scratch the deck on air. Scratch and seek operate on the deck on air only when the presenter turns on performance mode. Otherwise the jog wheel operates only on the cued deck.
+
+To give the two modes, the window uses one control interface for the engine. In standalone mode, the interface calls `Studio` directly. In connected mode, the interface sends the same commands to the remote engine. See [roadmap.md](roadmap.md).
+
+## 5 Air in a station
+
+When the station has DeckCast Backline, Air is its studio client. The station server holds the calendar, the library and the rundown. The playout engine plays them. When the station server or the network fails, the playout engine continues with its local copy of the rundown. See [connections.md](connections.md).

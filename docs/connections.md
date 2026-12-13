@@ -28,7 +28,7 @@ The status bar shows the state of Keep from `GET /api/v1/status`, each 30 second
 
 DeckCast Backline is the station server. It holds the calendar, the shows, the users, the library and the rundown of each channel. Air is the studio client: the decks play the items of the rundown, and a manual action of the presenter is a command to the local engine.
 
-The rule: Air never waits for the server to stay on air. Air plays from its own engine on the studio computer. When the server or the network fails, Air continues with its local queue and Auto DJ.
+The rule: Air never waits for the server to stay on air. In standalone mode, Air plays from its own engine. In connected mode, the playout engine plays, and Air is its full front end, with the deck and mix controls and the live controls such as the jog wheel. Air sends these controls directly to the playout engine, not through the station server. See [architecture.md](architecture.md), section 4.
 
 At this time, Backline has no API. Milestone 1 of Air has:
 
