@@ -73,14 +73,21 @@ void Studio::loader_main() {
         busy_ = true;
         lock.unlock();
         Result<std::unique_ptr<audio::FrameReader>> reader = Error{ErrorCode::internal, "Not opened."};
+        std::optional<Gaps> gaps;
         auto path = resolver_.resolve(job.track);
         if (path.ok()) {
             reader = opener_(path.value(), config_.sample_rate, config_.channels);
         } else {
             reader = path.error();
         }
+        // The gap killer reads the two ends of the file here, so that the UI thread does not wait.
+        if (reader.ok() && job.gaps.enabled) {
+            if (auto found = find_gaps(*reader.value(), job.gaps); found.ok()) {
+                gaps = found.value();
+            }
+        }
         lock.lock();
-        loaded_.push_back(Loaded{job.deck, job.load_id, std::move(reader)});
+        loaded_.push_back(Loaded{job.deck, job.load_id, std::move(reader), gaps});
         busy_ = false;
         idle_.notify_all();
     }
@@ -109,7 +116,7 @@ Result<void> Studio::cue(DeckId deck, Track track) {
     k.load_id = next_load_id_++;
     {
         const std::lock_guard lock(mutex_);
-        jobs_.push_back(Job{d, k.load_id, std::move(track)});
+        jobs_.push_back(Job{d, k.load_id, std::move(track), gaps_});
     }
     wake_.notify_one();
     return {};
@@ -139,9 +146,13 @@ void Studio::take_loaded() {
             }
             continue;
         }
-        if (k.track->duration_ms == 0) {
-            if (const auto frames = k.player->length()) {
-                k.track->duration_ms = *frames * 1000 / config_.sample_rate;
+        if (const auto frames = k.player->length()) {
+            const s64 length_ms = *frames * 1000 / config_.sample_rate;
+            if (k.track->duration_ms == 0) {
+                k.track->duration_ms = length_ms;
+            }
+            if (l.gaps) {
+                apply_gaps(*k.track, *l.gaps, length_ms);
             }
         }
         k.player->seek(to_frames(k.track->cue_in_ms));
@@ -288,6 +299,7 @@ void Studio::go_on_air(usize deck, s64 now_ms) {
     on_air_ = deck_of(deck);
     if (k.track) {
         rotation_.record(*k.track, now_ms);
+        played_.push_back(*k.track);
         message("On air: " + display_name(*k.track));
     }
 }
@@ -432,6 +444,13 @@ void Studio::message(std::string text) {
         messages_.erase(messages_.begin());
     }
     messages_.push_back(std::move(text));
+}
+
+/// Moves the played items out.
+std::vector<Track> Studio::take_played() {
+    std::vector<Track> out;
+    out.swap(played_);
+    return out;
 }
 
 /// Moves the messages out.

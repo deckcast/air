@@ -37,6 +37,25 @@ bool Queue::remove(u64 key) {
     return true;
 }
 
+/// Finds the items of the track and replaces their tracks, with the request data of each item.
+usize Queue::update_track(const Track& changed) {
+    usize count = 0;
+    for (auto& item : items_) {
+        Track& t = item.track;
+        const bool same = changed.id != 0 ? t.id == changed.id : (!changed.file.empty() && t.file == changed.file);
+        if (!same) {
+            continue;
+        }
+        const bool request = t.request;
+        std::string requested_by = std::move(t.requested_by);
+        t = changed;
+        t.request = request;
+        t.requested_by = std::move(requested_by);
+        ++count;
+    }
+    return count;
+}
+
 /// Takes the item out and puts it back at the position.
 bool Queue::move(u64 key, usize index) {
     const auto it = std::find_if(items_.begin(), items_.end(), [key](const QueueItem& i) { return i.key == key; });

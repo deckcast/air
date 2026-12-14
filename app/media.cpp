@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <numbers>
 #include <string>
@@ -154,6 +155,86 @@ Result<std::filesystem::path> SwitchResolver::resolve(const Track& track) {
         inner = inner_;
     }
     return inner->resolve(track);
+}
+
+/// Writes whole seconds and three decimals.
+std::string marker_text(s64 ms) {
+    if (ms <= 0) {
+        return {};
+    }
+    std::string ms_part = std::to_string(ms % 1000);
+    ms_part.insert(0, 3 - ms_part.size(), '0');
+    return std::to_string(ms / 1000) + "." + ms_part;
+}
+
+/// Reads "s", "s.fff" or "m:ss.fff" with std::from_chars, so that the locale has no effect.
+std::optional<s64> parse_marker(std::string_view text) {
+    while (!text.empty() && text.front() == ' ') {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && text.back() == ' ') {
+        text.remove_suffix(1);
+    }
+    if (text.empty()) {
+        return s64{0};
+    }
+    s64 minutes = 0;
+    if (const auto colon = text.find(':'); colon != std::string_view::npos) {
+        const auto head = text.substr(0, colon);
+        const auto [end, ec] = std::from_chars(head.data(), head.data() + head.size(), minutes);
+        if (ec != std::errc{} || end != head.data() + head.size() || minutes < 0) {
+            return std::nullopt;
+        }
+        text.remove_prefix(colon + 1);
+    }
+    const auto dot = text.find('.');
+    const auto whole = text.substr(0, dot);
+    s64 seconds = 0;
+    if (!whole.empty()) {
+        const auto [end, ec] = std::from_chars(whole.data(), whole.data() + whole.size(), seconds);
+        if (ec != std::errc{} || end != whole.data() + whole.size() || seconds < 0) {
+            return std::nullopt;
+        }
+    }
+    s64 fraction = 0;
+    if (dot != std::string_view::npos) {
+        auto digits = text.substr(dot + 1);
+        if (digits.empty() || digits.size() > 3) {
+            return std::nullopt;
+        }
+        for (const char c : digits) {
+            if (c < '0' || c > '9') {
+                return std::nullopt;
+            }
+        }
+        std::from_chars(digits.data(), digits.data() + digits.size(), fraction);
+        for (usize i = digits.size(); i < 3; ++i) {
+            fraction *= 10;
+        }
+    } else if (whole.empty()) {
+        return std::nullopt;
+    }
+    return (minutes * 60 + seconds) * 1000 + fraction;
+}
+
+/// Checks each marker in order: inside the file, and cue in < intro, outro < cue out.
+std::string check_markers(const Track& track) {
+    const s64 length = track.duration_ms;
+    const auto past_end = [length](s64 ms) { return length > 0 && ms > length; };
+    if (past_end(track.cue_in_ms) || past_end(track.intro_ms) || past_end(track.outro_ms) ||
+        past_end(track.cue_out_ms)) {
+        return "A marker is after the end of the file.";
+    }
+    if (track.cue_out_ms > 0 && track.cue_out_ms <= track.cue_in_ms) {
+        return "The cue out must be after the cue in.";
+    }
+    if (track.intro_ms > 0 && track.intro_ms <= track.cue_in_ms) {
+        return "The end of the intro must be after the cue in.";
+    }
+    if (track.outro_ms > 0 && (track.outro_ms <= track.cue_in_ms || track.outro_ms >= track.end_ms())) {
+        return "The outro must be between the cue in and the cue out.";
+    }
+    return {};
 }
 
 }  // namespace dc::air::app

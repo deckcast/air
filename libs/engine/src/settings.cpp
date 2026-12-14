@@ -55,6 +55,11 @@ std::string to_json(const Settings& s) {
           {"title_ms", s.rules.title_ms},
           {"album_ms", s.rules.album_ms},
           {"track_ms", s.rules.track_ms}}},
+        {"gap_killer",
+         {{"enabled", s.gaps.enabled},
+          {"threshold_db", s.gaps.threshold_db},
+          {"max_lead_ms", s.gaps.max_lead_ms},
+          {"max_tail_ms", s.gaps.max_tail_ms}}},
         {"duck_gain", s.duck_gain},
         {"keep",
          {{"enabled", s.keep.enabled},
@@ -94,6 +99,12 @@ Result<Settings> settings_from_json(std::string_view text) {
             s.rules.title_ms = a->value("title_ms", s.rules.title_ms);
             s.rules.album_ms = a->value("album_ms", s.rules.album_ms);
             s.rules.track_ms = a->value("track_ms", s.rules.track_ms);
+        }
+        if (const auto g = j.find("gap_killer"); g != j.end() && g->is_object()) {
+            s.gaps.enabled = g->value("enabled", s.gaps.enabled);
+            s.gaps.threshold_db = g->value("threshold_db", s.gaps.threshold_db);
+            s.gaps.max_lead_ms = g->value("max_lead_ms", s.gaps.max_lead_ms);
+            s.gaps.max_tail_ms = g->value("max_tail_ms", s.gaps.max_tail_ms);
         }
         s.duck_gain = j.value("duck_gain", s.duck_gain);
         if (const auto k = j.find("keep"); k != j.end() && k->is_object()) {

@@ -32,7 +32,7 @@ On macOS, use Command in place of Ctrl. The core toolkit does not give the funct
 | Menu | Commands |
 | --- | --- |
 | File | Add files to the library (Ctrl+O), Add carts, Quit (Ctrl+Q) |
-| Edit | Remove from the queue, Clear the queue |
+| Edit | Remove from the queue, Clear the queue, Song information (Ctrl+I) |
 | View | The four views (Ctrl+1 to Ctrl+4) |
 | Studio | Start next (Ctrl+N), Auto DJ on or off (Ctrl+D), Start a segment, Stop the segment, the three transitions |
 | Tools | Connections |
@@ -40,16 +40,42 @@ On macOS, use Command in place of Ctrl. The core toolkit does not give the funct
 
 ## 4 Library
 
-**File › Add files to the library** adds audio files and folders. A file name "Artist - Title.ext" gives the artist and the title. The library is in memory in milestone 1. Milestone 2 uses the shared DeckCast library database.
+At start, the window reads the tracks of the shared DeckCast music library. See [library.md](library.md).
+
+**File › Add files to the library** adds audio files and folders to the shared library. The library reads their tags. When there is no library database, a file name "Artist - Title.ext" gives the artist and the title, and the items stay in memory.
+
+Each item that goes on air goes into the play history of the library.
+
+### 4.1 Song information
+
+**Edit › Song information** (Ctrl+I), or the **Edit** button below the library, opens the editor for the selected item. It has the title, the artist, the album, the category and the four markers: cue in, end of the intro, outro and cue out. Type a marker in seconds, for example `12.5` or `1:02.25`. An empty field means that the marker is not set.
+
+**Save** checks the markers:
+
+- Each marker is in the file.
+- The cue out is after the cue in.
+- The end of the intro is after the cue in.
+- The outro is after the cue in and before the cue out.
+
+Then it writes the library, and it changes the item in the library table and in the queue. The requests in the queue stay.
+
+![The song information editor](images/song-information-light.png)
+
+### 4.2 Transition editor and gap killer
+
+The Auto DJ view has the transition editor: the mode (cut, linear or smooth), the length of the overlap from 0 to 15 seconds, the outro markers on or off, and a plot of the fade curve. The gap killer panel turns the gap killer on or off and sets the level of silence, from -72 dBFS to -24 dBFS. Air saves each change in the settings file at once.
+
+![The Auto DJ view](images/auto-dj-light.png)
 
 ## 5 Options
 
 | Option | Effect |
 | --- | --- |
-| `--demo` | Use a demo library of tones and demo carts. |
+| `--demo` | Use a demo library of tones and demo carts, and not the shared music library. |
 | `--dark` | Use the dark theme. |
 | `--screenshot FILE` | Draw the window with the demo library into a PNG file, and stop. |
 | `--view N` | With `--screenshot`: show view N (1 to 4). |
+| `--song-info` | With `--screenshot`: show the song information editor. |
 | `--version` | Write the version, the licence and the components, and stop. |
 
 ## 6 Settings file
@@ -60,6 +86,7 @@ The file is `air/settings.json` in the user settings folder. It has these groups
 | --- | --- |
 | `crossfade` | `mode` (`cut`, `linear` or `smooth`), `duration_ms`, `use_outro_markers` |
 | `auto_dj` | `weights` (a list of `category` and `weight`), `artist_ms`, `title_ms`, `album_ms`, `track_ms` |
+| `gap_killer` | `enabled`, `threshold_db`, `max_lead_ms`, `max_tail_ms` |
 | `duck_gain` | The gain of decks A and B under a cart |
 | `keep` | The media server. See [connections.md](connections.md). |
 | `backline` | The station server. See [connections.md](connections.md). |

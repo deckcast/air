@@ -16,6 +16,28 @@ Track item(const char* title, s64 ms) {
     return t;
 }
 
+/// Checks Queue: update_track changes the items of the same track and keeps their request data.
+TEST(Queue, UpdateTrackKeepsRequests) {
+    Queue q;
+    Track a = item("a", 1000);
+    a.id = 5;
+    Track asked = a;
+    asked.request = true;
+    asked.requested_by = "Sam";
+    q.push_back(a);
+    q.push_back(item("b", 1000));
+    q.push_back(asked);
+    Track changed = a;
+    changed.title = "A2";
+    changed.cue_in_ms = 200;
+    EXPECT_EQ(q.update_track(changed), 2U);
+    EXPECT_EQ(q.items()[0].track.title, "A2");
+    EXPECT_EQ(q.items()[1].track.title, "b");
+    EXPECT_EQ(q.items()[2].track.cue_in_ms, 200);
+    EXPECT_TRUE(q.items()[2].track.request);
+    EXPECT_EQ(q.items()[2].track.requested_by, "Sam");
+}
+
 /// Checks Queue: push pop keeps order.
 TEST(Queue, PushPopKeepsOrder) {
     Queue q;

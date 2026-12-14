@@ -8,6 +8,7 @@
 
 #include <deckcast/air/backline.hpp>
 #include <deckcast/air/crossfade.hpp>
+#include <deckcast/air/gap_killer.hpp>
 #include <deckcast/air/media_resolver.hpp>
 #include <deckcast/air/rotation.hpp>
 #include <deckcast/base/result.hpp>
@@ -21,6 +22,7 @@ namespace dc::air {
 /// All settings of Air.
 struct Settings {
     CrossfadeSettings crossfade;          ///< The transitions.
+    GapSettings gaps;                     ///< The gap killer.
     std::vector<CategoryWeight> weights;  ///< The Auto DJ category weights.
     SeparationRules rules;                ///< The Auto DJ separation rules.
     f32 duck_gain{0.5F};                  ///< The gain of decks A and B under a cart.

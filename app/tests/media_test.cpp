@@ -59,5 +59,46 @@ TEST(Media, DemoLibraryHasCategories) {
     EXPECT_EQ(demo_carts().size(), 8U);
 }
 
+/// Checks Media: marker texts go both ways.
+TEST(Media, MarkerText) {
+    EXPECT_EQ(marker_text(0), "");
+    EXPECT_EQ(marker_text(12500), "12.500");
+    EXPECT_EQ(marker_text(62005), "62.005");
+    EXPECT_EQ(parse_marker(""), 0);
+    EXPECT_EQ(parse_marker(" 12.5 "), 12500);
+    EXPECT_EQ(parse_marker("12"), 12000);
+    EXPECT_EQ(parse_marker("1:02.25"), 62250);
+    EXPECT_EQ(parse_marker(".5"), 500);
+    EXPECT_EQ(parse_marker(marker_text(62005)), 62005);
+    EXPECT_FALSE(parse_marker("abc").has_value());
+    EXPECT_FALSE(parse_marker("-3").has_value());
+    EXPECT_FALSE(parse_marker("1.2345").has_value());
+    EXPECT_FALSE(parse_marker("1.").has_value());
+    EXPECT_FALSE(parse_marker(".").has_value());
+}
+
+/// Checks Media: check_markers finds markers in the wrong order.
+TEST(Media, CheckMarkers) {
+    Track t;
+    t.duration_ms = 200000;
+    EXPECT_EQ(check_markers(t), "");
+    t.cue_in_ms = 1000;
+    t.intro_ms = 9000;
+    t.outro_ms = 190000;
+    t.cue_out_ms = 198000;
+    EXPECT_EQ(check_markers(t), "");
+    t.cue_out_ms = 500;
+    EXPECT_FALSE(check_markers(t).empty());
+    t.cue_out_ms = 198000;
+    t.intro_ms = 800;
+    EXPECT_FALSE(check_markers(t).empty());
+    t.intro_ms = 9000;
+    t.outro_ms = 199000;
+    EXPECT_FALSE(check_markers(t).empty());
+    t.outro_ms = 190000;
+    t.cue_in_ms = 250000;
+    EXPECT_FALSE(check_markers(t).empty());
+}
+
 }  // namespace
 }  // namespace dc::air::app

@@ -54,6 +54,13 @@ std::string length_text(const Track& t) {
     return t.duration_ms > 0 ? format_duration(t.play_ms()) : std::string();
 }
 
+/// Gives a time in seconds with two decimals, for example "4.25 s".
+std::string seconds_text(s64 ms) {
+    std::string hundredths = std::to_string((ms % 1000) / 10);
+    hundredths.insert(0, 2 - hundredths.size(), '0');
+    return std::to_string(ms / 1000) + "." + hundredths + " s";
+}
+
 /// Gives the text of a deck state.
 const char* state_text(DeckState state, bool on_air) {
     if (on_air) {
@@ -105,6 +112,7 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver,
       clock_([] { return std::chrono::system_clock::now(); }) {
     studio_.set_crossfade(settings_.crossfade);
     studio_.set_duck_gain(settings_.duck_gain);
+    studio_.set_gap_killer(settings_.gaps);
     studio_.rotation().set_weights(settings_.weights);
     studio_.rotation().set_rules(settings_.rules);
 
@@ -229,6 +237,16 @@ void MainWindow::build_menu(ui::Stack& frame) {
                                                studio_.queue().clear();
                                                refresh_queue();
                                            }),
+                                   ui::MenuItem::separator(),
+                                   command(
+                                       "Song information...",
+                                       [this] {
+                                           const auto rows = library_table_->selected_rows();
+                                           if (!rows.empty()) {
+                                               show_song_info(rows.front());
+                                           }
+                                       },
+                                       "Ctrl+I"),
                                });
     std::vector<ui::MenuItem> view;
     for (usize i = 0; i < kViewCount; ++i) {
@@ -430,6 +448,12 @@ void MainWindow::build_requests_decks(ui::Stack& page) {
         }
         refresh_queue();
     });
+    lbuttons.emplace<ui::Button>("Edit...").on_click([this] {
+        const auto rows = library_table_->selected_rows();
+        if (!rows.empty()) {
+            show_song_info(rows.front());
+        }
+    });
     lbuttons.emplace<ui::Spacer>();
     lbuttons.emplace<ui::Button>("Add files...").on_click([this] {
         ui::FileDialogOptions o;
@@ -454,6 +478,7 @@ void MainWindow::build_auto_dj(ui::Stack& page) {
     next.on_click([this] { report(studio_.start_next()); });
     auto_summary_ = &page.emplace<ui::Label>("", ui::TextRole::body);
     auto_summary_->set_wrap(true);
+    build_transition_editor(page);
     auto& note = page.emplace<ui::Label>(
         "Auto DJ plays the queue first. When the queue is empty, it picks a song from the library: a weighted "
         "random category that has a song that obeys the separation rules, then the song in it that played least "
@@ -462,6 +487,106 @@ void MainWindow::build_auto_dj(ui::Stack& page) {
         ui::TextRole::caption);
     note.set_wrap(true);
     page.emplace<ui::Spacer>();
+}
+
+/// Makes the transition editor: the mode, the length, the outro markers and the curve, and the gap killer.
+void MainWindow::build_transition_editor(ui::Stack& page) {
+    auto& row = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
+    row.set_align(ui::Align::stretch);
+
+    auto& transition = row.emplace<ui::Panel>("Transition");
+    transition.set_flex(1);
+    auto& tbody = transition.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    tbody.set_padding(ui::Insets::all(10)).set_align(ui::Align::stretch);
+    editor_mode_ = &tbody.emplace<ui::SegmentedControl>(std::vector<std::string>{"Cut", "Linear", "Smooth"},
+                                                        static_cast<int>(settings_.crossfade.mode));
+    editor_mode_->on_change([this](int i) { set_mode(static_cast<CrossfadeMode>(i)); });
+    auto& length_row = tbody.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+    length_row.set_align(ui::Align::center);
+    length_row.emplace<ui::Label>("Length", ui::TextRole::caption);
+    length_slider_ = &length_row.emplace<ui::Slider>(0.0f);
+    length_slider_->set_flex(1);
+    length_slider_->set_step(1.0f / 60.0f);
+    length_slider_->on_change([this](f32 v) {
+        // 0 to 15 s in steps of 250 ms.
+        set_transition_length(static_cast<s64>(std::lround(v * 60.0f)) * 250);
+    });
+    length_label_ = &length_row.emplace<ui::Label>("", ui::TextRole::value);
+    length_label_->set_fixed_size({64, 0});
+    outro_box_ =
+        &tbody.emplace<ui::CheckBox>("Start the next item at the outro marker", settings_.crossfade.use_outro_markers);
+    outro_box_->on_change([this](bool on) {
+        settings_.crossfade.use_outro_markers = on;
+        studio_.set_crossfade(settings_.crossfade);
+        save();
+    });
+    curve_ = &tbody.emplace<ui::CrossfadeCurve>();
+    curve_->set_labels("On air", "Next");
+
+    auto& gaps = row.emplace<ui::Panel>("Gap killer");
+    gaps.set_flex(1);
+    auto& gbody = gaps.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    gbody.set_padding(ui::Insets::all(10)).set_align(ui::Align::stretch);
+    gap_box_ = &gbody.emplace<ui::CheckBox>("Remove the silence at the start and the end", settings_.gaps.enabled);
+    gap_box_->on_change([this](bool on) {
+        GapSettings g = settings_.gaps;
+        g.enabled = on;
+        set_gap_killer(g);
+    });
+    auto& level_row = gbody.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+    level_row.set_align(ui::Align::center);
+    level_row.emplace<ui::Label>("Silence below", ui::TextRole::caption);
+    gap_slider_ = &level_row.emplace<ui::Slider>(0.0f);
+    gap_slider_->set_flex(1);
+    gap_slider_->set_step(1.0f / 48.0f);
+    gap_slider_->on_change([this](f32 v) {
+        // -72 dBFS to -24 dBFS in steps of 1 dB.
+        GapSettings g = settings_.gaps;
+        g.threshold_db = -72.0f + std::round(v * 48.0f);
+        set_gap_killer(g);
+    });
+    gap_label_ = &level_row.emplace<ui::Label>("", ui::TextRole::value);
+    gap_label_->set_fixed_size({72, 0});
+    auto& gap_note = gbody.emplace<ui::Label>(
+        "Air reads the first " + std::to_string(settings_.gaps.max_lead_ms / 1000) + " seconds and the last " +
+            std::to_string(settings_.gaps.max_tail_ms / 1000) +
+            " seconds of each item when it loads the item, and sets the cue in and the cue out at the first and the "
+            "last sound. A marker that you set in the song information stays.",
+        ui::TextRole::caption);
+    gap_note.set_wrap(true);
+    update_transition_editor();
+}
+
+/// Copies the settings into the controls, without a call to their change functions.
+void MainWindow::update_transition_editor() {
+    const auto& x = settings_.crossfade;
+    editor_mode_->set_selected(static_cast<int>(x.mode));
+    length_slider_->set_value(static_cast<f32>(x.duration_ms) / 15000.0f);
+    length_label_->set_text(x.mode == CrossfadeMode::cut ? "Cut" : seconds_text(x.duration_ms));
+    outro_box_->set_checked(x.use_outro_markers);
+    curve_->set_shape(x.mode == CrossfadeMode::cut      ? ui::CrossfadeShape::fast_cut
+                      : x.mode == CrossfadeMode::linear ? ui::CrossfadeShape::linear
+                                                        : ui::CrossfadeShape::smooth);
+    gap_box_->set_checked(settings_.gaps.enabled);
+    gap_slider_->set_value((settings_.gaps.threshold_db + 72.0f) / 48.0f);
+    gap_label_->set_text(std::to_string(static_cast<int>(std::lround(settings_.gaps.threshold_db))) + " dB");
+    root_.context().invalidate();
+}
+
+/// Changes the length in the studio and the settings file.
+void MainWindow::set_transition_length(s64 ms) {
+    settings_.crossfade.duration_ms = std::clamp<s64>(ms, 0, 15000);
+    studio_.set_crossfade(settings_.crossfade);
+    update_transition_editor();
+    save();
+}
+
+/// Changes the gap killer of the studio and the settings file. The next load uses the settings.
+void MainWindow::set_gap_killer(const GapSettings& gaps) {
+    settings_.gaps = gaps;
+    studio_.set_gap_killer(gaps);
+    update_transition_editor();
+    save();
 }
 
 /// Makes a page with the name of the view and its plan.
@@ -483,16 +608,150 @@ void MainWindow::show_view(View view) {
     relayout();
 }
 
-/// Adds the audio files of the paths to the library of the studio.
+/// Reads the tracks of the catalog into the studio. A catalog with no tracks keeps the library of the studio.
+void MainWindow::set_catalog(Catalog* catalog) {
+    catalog_ = catalog;
+    if (catalog_ == nullptr) {
+        return;
+    }
+    auto tracks = catalog_->tracks();
+    if (!tracks.ok()) {
+        set_status("The music library could not be read: " + tracks.error().message);
+        return;
+    }
+    const usize count = tracks.value().size();
+    if (count > 0) {
+        studio_.set_library(std::move(tracks).value());
+        refresh_library();
+    }
+    set_status("Music library " + catalog_->name() + ": " + std::to_string(count) + " items.");
+}
+
+/// Adds the audio files of the paths to the library of the studio, and to the catalog when there is one.
 void MainWindow::add_to_library(const std::vector<std::filesystem::path>& paths) {
     auto library = studio_.library();
     const auto files = audio_files(paths);
+    usize failed = 0;
     for (const auto& f : files) {
-        library.push_back(track_from_file(f));
+        if (catalog_ == nullptr) {
+            library.push_back(track_from_file(f));
+            continue;
+        }
+        auto added = catalog_->add_file(f);
+        if (!added.ok()) {
+            ++failed;
+            continue;
+        }
+        Track t = std::move(added).value();
+        const auto same = std::find_if(library.begin(), library.end(), [&t](const Track& x) { return x.id == t.id; });
+        if (same != library.end()) {
+            *same = std::move(t);
+        } else {
+            library.push_back(std::move(t));
+        }
     }
     studio_.set_library(std::move(library));
     refresh_library();
-    set_status("Added " + std::to_string(files.size()) + " files to the library.");
+    set_status("Added " + std::to_string(files.size() - failed) + " files to the library." +
+               (failed > 0 ? " " + std::to_string(failed) + " files could not be read." : std::string()));
+}
+
+/// Shows the tags, the category and the four markers of the item in text fields. Save checks and writes them.
+void MainWindow::show_song_info(usize index) {
+    if (index >= studio_.library().size()) {
+        return;
+    }
+    const Track track = studio_.library()[index];
+    struct Fields {
+        ui::TextField* title;
+        ui::TextField* artist;
+        ui::TextField* album;
+        ui::TextField* category;
+        ui::TextField* cue_in;
+        ui::TextField* intro;
+        ui::TextField* outro;
+        ui::TextField* cue_out;
+    };
+    auto fields = std::make_shared<Fields>();
+    auto dialog = std::make_unique<ui::Dialog>("Song information", 520.0f);
+    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
+    body.set_padding(ui::Insets::all(12)).set_align(ui::Align::stretch);
+    const auto field = [&body](const char* name, std::string value, const char* hint) {
+        auto& row = body.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+        row.set_align(ui::Align::center);
+        row.emplace<ui::Label>(name, ui::TextRole::caption).set_fixed_size({96, 0});
+        auto& f = row.emplace<ui::TextField>(std::move(value), hint);
+        f.set_flex(1);
+        return &f;
+    };
+    fields->title = field("Title", track.title, "Title");
+    fields->artist = field("Artist", track.artist, "Artist");
+    fields->album = field("Album", track.album, "Album");
+    fields->category = field("Category", track.category, "For example Power or Recurrent");
+    body.emplace<ui::Label>("Markers, in seconds from the start of the file", ui::TextRole::heading);
+    fields->cue_in = field("Cue in", marker_text(track.cue_in_ms), "Start of the file");
+    fields->intro = field("Intro ends", marker_text(track.intro_ms), "No intro");
+    fields->outro = field("Outro", marker_text(track.outro_ms), "Not set");
+    fields->cue_out = field("Cue out", marker_text(track.cue_out_ms), "End of the file");
+    body.emplace<ui::Label>(
+            "Length of the file: " +
+                (track.duration_ms > 0 ? format_duration(track.duration_ms) : std::string("not known")) +
+                (catalog_ != nullptr && track.id != 0 ? ". Save writes the shared music library."
+                                                      : ". This item is not in the shared music library."),
+            ui::TextRole::caption)
+        .set_wrap(true);
+    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
+    dialog->add_button(
+        "Save",
+        [this, index, track, fields] {
+            Track edited = track;
+            edited.title = fields->title->text();
+            edited.artist = fields->artist->text();
+            edited.album = fields->album->text();
+            edited.category = fields->category->text();
+            const auto cue_in = parse_marker(fields->cue_in->text());
+            const auto intro = parse_marker(fields->intro->text());
+            const auto outro = parse_marker(fields->outro->text());
+            const auto cue_out = parse_marker(fields->cue_out->text());
+            if (!cue_in || !intro || !outro || !cue_out) {
+                set_status("A marker is not a time. Type seconds, for example 12.5 or 1:02.25.");
+                return;
+            }
+            edited.cue_in_ms = *cue_in;
+            edited.intro_ms = *intro;
+            edited.outro_ms = *outro;
+            edited.cue_out_ms = *cue_out;
+            if (auto r = save_song_info(index, edited); !r.ok()) {
+                set_status(r.error().message);
+                return;
+            }
+            set_status("Saved the song information of " + edited.title + ".");
+        },
+        ui::DialogButton::accept);
+    ui::Dialog::show(root_.context(), std::move(dialog));
+}
+
+/// Checks the markers, writes the catalog first, then changes the studio library and the queue.
+Result<void> MainWindow::save_song_info(usize index, const Track& edited) {
+    if (index >= studio_.library().size()) {
+        return Error{ErrorCode::not_found, "The library does not have this item."};
+    }
+    if (const std::string problem = check_markers(edited); !problem.empty()) {
+        return Error{ErrorCode::invalid_argument, problem};
+    }
+    if (catalog_ != nullptr && edited.id != 0) {
+        if (auto r = catalog_->save(edited); !r.ok()) {
+            return r;
+        }
+    }
+    auto library = studio_.library();
+    library[index] = edited;
+    studio_.set_library(std::move(library));
+    studio_.queue().update_track(edited);
+    refresh_library();
+    queue_version_ = -1;
+    refresh_queue();
+    return {};
 }
 
 /// Replaces the library and rebuilds the cart pads.
@@ -527,6 +786,11 @@ void MainWindow::tick() {
     studio_.tick(now);
     for (auto& m : studio_.take_messages()) {
         set_status(std::move(m));
+    }
+    for (const auto& played : studio_.take_played()) {
+        if (catalog_ != nullptr && played.id != 0) {
+            report(catalog_->record_play(played.id, now));
+        }
     }
     const s64 day = local_ms_of_day(clock_());
     clock_label_->set_text(format_clock(day));
@@ -645,6 +909,7 @@ void MainWindow::set_mode(CrossfadeMode mode) {
     settings_.crossfade.mode = mode;
     studio_.set_crossfade(settings_.crossfade);
     mode_control_->set_selected(static_cast<int>(mode));
+    update_transition_editor();
     save();
 }
 
@@ -765,6 +1030,11 @@ bool MainWindow::handle_key(const ui::KeyEvent& event) {
         case '3': show_view(View::live_talk); return true;
         case '4': show_view(View::vinyl); return true;
         case 'n': report(studio_.start_next()); return true;
+        case 'i':
+            if (const auto rows = library_table_->selected_rows(); !rows.empty()) {
+                show_song_info(rows.front());
+            }
+            return true;
         case 'd': studio_.set_auto(!studio_.auto_dj()); return true;
         case 'q':
             if (quit_) {

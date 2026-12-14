@@ -4,6 +4,7 @@
 // Benchmarks of the hot paths of the Air engine: the program bus on the audio thread, and the
 // Auto DJ pick and the queue times on the control thread.
 
+#include <deckcast/air/gap_killer.hpp>
 #include <deckcast/air/program_bus.hpp>
 #include <deckcast/air/queue.hpp>
 #include <deckcast/air/rotation.hpp>
@@ -88,5 +89,23 @@ void BM_QueueStartTimes(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_QueueStartTimes);
+
+/// Measures the gap killer on a 4-minute stereo item at 48 kHz with 2 s of silence at each end.
+void BM_FindGaps(benchmark::State& state) {
+    dc::formats::PcmAudio pcm;
+    pcm.sample_rate = 48000;
+    pcm.channels = 2;
+    const std::size_t frames = 240U * 48000U;
+    pcm.samples.assign(frames * 2, 0.0F);
+    for (std::size_t f = 2U * 48000U; f < frames - 2U * 48000U; ++f) {
+        pcm.samples[f * 2] = (f % 2 == 0) ? 0.1F : -0.1F;
+    }
+    dc::audio::PcmReader reader(std::move(pcm));
+    for (auto _ : state) {
+        auto gaps = dc::air::find_gaps(reader, dc::air::GapSettings{});
+        benchmark::DoNotOptimize(gaps);
+    }
+}
+BENCHMARK(BM_FindGaps)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

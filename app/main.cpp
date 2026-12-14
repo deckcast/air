@@ -4,9 +4,10 @@
 // deckcast-air: the window program of DeckCast Air.
 //
 // Options:
-//   --demo              Use a demo library of tones and demo carts.
+//   --demo              Use a demo library of tones and demo carts, and not the shared music library.
 //   --screenshot FILE   Draw the window with the demo library on air into a PNG file, and stop.
 //   --view N            With --screenshot: show view N (1 to 4).
+//   --song-info         With --screenshot: show the song information editor for the item on air.
 //   --dark              Use the dark theme.
 //   --version           Write the version, the repository, the licence and the components, and stop.
 
@@ -45,6 +46,7 @@ struct Args {
     bool dark{false};
     bool version{false};
     int view{2};
+    bool song_info{false};
     std::string screenshot;
 };
 
@@ -58,6 +60,8 @@ Args parse_args(int argc, char** argv) {
             a.dark = true;
         } else if (std::strcmp(argv[i], "--version") == 0) {
             a.version = true;
+        } else if (std::strcmp(argv[i], "--song-info") == 0) {
+            a.song_info = true;
         } else if (std::strcmp(argv[i], "--view") == 0 && i + 1 < argc) {
             a.view = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
@@ -119,6 +123,9 @@ int screenshot(const Args& a) {
     studio.wait_for_loader();
     window.tick();
     window.show_view(static_cast<app::View>(std::clamp(a.view, 1, 4) - 1));
+    if (a.song_info) {
+        window.show_song_info(0);
+    }
     const ui::Size size{1440, 900};
     root.layout(size);
     root.tick(0.0);
@@ -167,6 +174,16 @@ int main(int argc, char** argv) {
     const auto clients = [] {
         return std::shared_ptr<dc::net::HttpClient>(dc::net::make_curl_client({"DeckCast-Air/0.1", {}, 5, 64U << 20U}));
     };
+    // The shared music library. The demo does not use it, so that the demo tones stay out of it.
+    std::unique_ptr<air::Catalog> catalog;
+    if (!a.demo) {
+        auto opened_catalog = air::Catalog::open_shared();
+        if (opened_catalog.ok()) {
+            catalog = std::move(opened_catalog).value();
+        } else {
+            std::fprintf(stderr, "deckcast-air: no music library: %s\n", opened_catalog.error().message.c_str());
+        }
+    }
     app::MainWindow main_window(
         window.root(), studio, resolver, settings, file,
         [&application](std::function<void()> fn) { application->post(std::move(fn)); }, clients);
@@ -174,6 +191,8 @@ int main(int argc, char** argv) {
     main_window.set_quit([&application] { application->quit(); });
     if (a.demo) {
         main_window.set_media(app::demo_library(), app::demo_carts());
+    } else {
+        main_window.set_catalog(catalog.get());
     }
     if (!loaded.ok()) {
         std::fprintf(stderr, "deckcast-air: %s\n", loaded.error().message.c_str());

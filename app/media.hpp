@@ -14,6 +14,9 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::air::app {
@@ -32,6 +35,18 @@ namespace dc::air::app {
 
 /// Gives an opener that plays "demo:<ms>:<hz>" paths as tones and opens other files with FFmpeg.
 [[nodiscard]] ReaderOpener demo_opener();
+
+/// Gives a marker as seconds with three decimals for the song information editor, for example "12.500".
+/// The value 0 (not set) gives an empty text.
+[[nodiscard]] std::string marker_text(s64 ms);
+
+/// Reads a marker that the user typed in seconds, for example "12.5" or "1:02.25". An empty text gives 0
+/// (not set). A text that is not a time, or a negative time, gives no value.
+[[nodiscard]] std::optional<s64> parse_marker(std::string_view text);
+
+/// Checks the markers of a track against its length and against each other. Gives an empty text when they
+/// are correct, or one sentence about the first problem.
+[[nodiscard]] std::string check_markers(const Track& track);
 
 /// A resolver that gives the work to another resolver, which the window can replace at any time.
 class SwitchResolver final : public MediaResolver {

@@ -15,6 +15,7 @@ TEST(Settings, RoundTrip) {
     s.weights = {{"Power", 4}, {"Gold", 1}};
     s.rules.artist_ms = 1234;
     s.duck_gain = 0.25F;
+    s.gaps = GapSettings{false, -40.0F, 1000, 5000};
     s.keep = KeepSettings{true, "https://keep", "keep_x", 3, "/tmp/cache"};
     s.backline = BacklineSettings{true, "https://backline", "t", "fm"};
     auto back = settings_from_json(to_json(s));
@@ -27,6 +28,9 @@ TEST(Settings, RoundTrip) {
     EXPECT_EQ(r.weights[0].weight, 4U);
     EXPECT_EQ(r.rules.artist_ms, 1234);
     EXPECT_FLOAT_EQ(r.duck_gain, 0.25F);
+    EXPECT_FALSE(r.gaps.enabled);
+    EXPECT_FLOAT_EQ(r.gaps.threshold_db, -40.0F);
+    EXPECT_EQ(r.gaps.max_tail_ms, 5000);
     EXPECT_TRUE(r.keep.enabled);
     EXPECT_EQ(r.keep.host, 3U);
     EXPECT_EQ(r.keep.cache_folder, std::filesystem::path("/tmp/cache"));

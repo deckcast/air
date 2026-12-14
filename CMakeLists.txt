@@ -25,8 +25,9 @@ set(DC_BUILD_TESTS OFF)
 set(DC_BUILD_BENCHMARKS OFF)
 set(DC_BUILD_EXAMPLES OFF)
 set(DC_BUILD_UI ${AIR_BUILD_APP})
-# Only the core libraries that Air uses. CMake adds the libraries that they need.
-set(DC_LIBRARIES "audio;dsp;media;net")
+# Only the core libraries that Air uses. CMake adds the libraries that they need (dc_library adds
+# dc_db and dc_tags).
+set(DC_LIBRARIES "audio;dsp;media;net;library")
 if(AIR_BUILD_APP)
   list(APPEND DC_LIBRARIES ui)
 endif()
@@ -46,6 +47,7 @@ if(AIR_BUILD_TESTS)
 endif()
 
 add_subdirectory(libs/engine)
+add_subdirectory(libs/catalog)
 if(AIR_BUILD_APP)
   add_subdirectory(app)
 endif()

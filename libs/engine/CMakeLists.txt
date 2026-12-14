@@ -6,6 +6,7 @@ air_add_library(engine
   SOURCES
     src/backline.cpp
     src/crossfade.cpp
+    src/gap_killer.cpp
     src/media_resolver.cpp
     src/program_bus.cpp
     src/queue.cpp
@@ -22,6 +23,7 @@ air_add_library(engine
   TESTS
     tests/backline_test.cpp
     tests/crossfade_test.cpp
+    tests/gap_killer_test.cpp
     tests/media_resolver_test.cpp
     tests/program_bus_test.cpp
     tests/queue_test.cpp

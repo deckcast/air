@@ -8,6 +8,7 @@
 /// It does the automation on the control thread and the audio on the audio thread.
 
 #include <deckcast/air/crossfade.hpp>
+#include <deckcast/air/gap_killer.hpp>
 #include <deckcast/air/media_resolver.hpp>
 #include <deckcast/air/program_bus.hpp>
 #include <deckcast/air/queue.hpp>
@@ -123,6 +124,16 @@ public:
     /// Gives the transitions.
     [[nodiscard]] const CrossfadeSettings& crossfade() const noexcept { return crossfade_; }
 
+    /// Sets the gap killer. The setting applies to the items that load after the call.
+    void set_gap_killer(const GapSettings& settings) noexcept { gaps_ = settings; }
+
+    /// Gives the gap killer settings.
+    [[nodiscard]] const GapSettings& gap_killer() const noexcept { return gaps_; }
+
+    /// Removes and gives the items that went on air since the last call, oldest first. The window
+    /// writes them to the play history of the library.
+    [[nodiscard]] std::vector<Track> take_played();
+
     /// Sets the gain of decks A and B under a cart.
     void set_duck_gain(f32 gain) noexcept { bus_->set_duck_gain(gain); }
 
@@ -171,13 +182,15 @@ private:
         usize deck{0};                                       ///< The deck.
         u64 load_id{0};                                      ///< The load job.
         Result<std::unique_ptr<audio::FrameReader>> reader;  ///< The reader, or the error.
+        std::optional<Gaps> gaps;                            ///< The silence at the ends, when the gap killer ran.
     };
 
     /// A job of the loader thread.
     struct Job {
-        usize deck{0};   ///< The deck.
-        u64 load_id{0};  ///< The load job.
-        Track track;     ///< The item.
+        usize deck{0};     ///< The deck.
+        u64 load_id{0};    ///< The load job.
+        Track track;       ///< The item.
+        GapSettings gaps;  ///< The gap killer settings at the time of the cue.
     };
 
     /// The body of the loader thread.
@@ -222,6 +235,8 @@ private:
     s64 last_now_ms_{0};
     u64 next_load_id_{1};
     std::vector<std::string> messages_;
+    std::vector<Track> played_;
+    GapSettings gaps_;
 
     std::mutex mutex_;
     std::condition_variable wake_;

@@ -5,7 +5,7 @@ The design canvas of the Air window has the screens of all milestones.
 | Milestone | Contents | State |
 | --- | --- | --- |
 | M1 | The repository and CI. The engine: decks A and B, the aux deck for carts, the transitions (cut, linear, smooth), the queue, Auto DJ with category weights and separation rules, the clock and the segment timer. The media server (Keep) and the state of the station server (Backline). The window: menus, view tabs, the Requests and decks view. | Done |
-| M2 | The shared library database and the song information editor. Cue points, the crossfade editor and the gap killer. | Planned |
+| M2 | The shared library database and the song information editor. Cue points, the crossfade editor and the gap killer. | Done |
 | M3 | Encoders and stream metadata, statistic relays, HTML output and the request site. | Planned |
 | M4 | The Live talk view: mic, talk mixer, profanity delay, remote guests and phone calls. | Planned |
 | M5 | The schedule, the day log, clockwheels and scripts. The Backline rundown and commands. | Planned |

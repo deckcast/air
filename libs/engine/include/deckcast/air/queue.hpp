@@ -39,6 +39,10 @@ public:
     /// Moves an item to a position. Gives false when the queue does not have the key.
     bool move(u64 key, usize index);
 
+    /// Copies the tags and the markers of a changed track into the items of the same track: the same library ID,
+    /// or the same file when the ID is 0. The request data of each item stays. Gives the number of changed items.
+    usize update_track(const Track& changed);
+
     /// Removes the first item and gives it. Gives no value when the queue is empty.
     std::optional<Track> pop_front();
 

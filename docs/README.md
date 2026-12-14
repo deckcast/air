@@ -4,7 +4,8 @@
 | --- | --- |
 | [building.md](building.md) | How to get the source, build Air, and run the tests and the benchmarks |
 | [architecture.md](architecture.md) | The parts of Air and how they use DeckCast core |
-| [engine.md](engine.md) | The playout engine: decks, the program bus, transitions, the queue, Auto DJ and the clocks |
+| [engine.md](engine.md) | The playout engine: decks, the program bus, transitions, the queue, Auto DJ, the gap killer and the clocks |
+| [library.md](library.md) | The shared music library: tracks, cue markers and the play log |
 | [connections.md](connections.md) | The media server (DeckCast Keep) and the station server (DeckCast Backline) |
 | [window.md](window.md) | The window program: views, menus, shortcuts, options and the settings file |
 | [roadmap.md](roadmap.md) | The milestones and what each one contains |

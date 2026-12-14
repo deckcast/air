@@ -10,6 +10,7 @@
 #include "media.hpp"
 
 #include <deckcast/air/backline.hpp>
+#include <deckcast/air/catalog.hpp>
 #include <deckcast/air/segment_clock.hpp>
 #include <deckcast/air/settings.hpp>
 #include <deckcast/air/studio.hpp>
@@ -76,6 +77,11 @@ public:
     /// Gives the view on the screen.
     [[nodiscard]] View view() const noexcept { return view_; }
 
+    /// Uses the shared music library. The window reads its tracks into the studio, adds files to it, saves the
+    /// song information in it and logs each play in it. The catalog must exist as long as the window. A null
+    /// catalog keeps the library in memory only.
+    void set_catalog(Catalog* catalog);
+
     /// Adds files and folders to the library.
     void add_to_library(const std::vector<std::filesystem::path>& paths);
 
@@ -84,6 +90,19 @@ public:
 
     /// Adds a library item to the end of the queue.
     void queue_library_item(usize index);
+
+    /// Shows the song information editor for a library item.
+    void show_song_info(usize index);
+
+    /// Writes the changed tags and markers of a library item: into the studio, the queue and the catalog.
+    /// Gives an error when the markers are not correct or the catalog cannot save them.
+    [[nodiscard]] Result<void> save_song_info(usize index, const Track& edited);
+
+    /// Sets the length of the transition, in milliseconds, and saves the settings.
+    void set_transition_length(s64 ms);
+
+    /// Sets the gap killer settings and saves them.
+    void set_gap_killer(const GapSettings& gaps);
 
     /// Starts a segment of a number of minutes.
     void start_segment(int minutes);
@@ -108,6 +127,12 @@ public:
 
     /// Gives the rows of the queue table, for the tests.
     [[nodiscard]] const ui::StringTableModel& queue_rows() const noexcept { return *queue_model_; }
+
+    /// Gives the rows of the library table, for the tests.
+    [[nodiscard]] const ui::StringTableModel& library_rows() const noexcept { return *library_model_; }
+
+    /// Gives the settings, for the tests.
+    [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
 
     /// Gives the text of the status bar, for the tests.
     [[nodiscard]] const std::string& status_text() const noexcept { return status_; }
@@ -134,6 +159,10 @@ private:
     void build_requests_decks(ui::Stack& page);
     /// Builds the Auto DJ view.
     void build_auto_dj(ui::Stack& page);
+    /// Builds the transition editor of the Auto DJ view.
+    void build_transition_editor(ui::Stack& page);
+    /// Shows the transition settings in the controls of the transition editor.
+    void update_transition_editor();
     /// Builds the page of a view that a later milestone adds.
     void build_plan(ui::Stack& page, View view, const char* plan);
     /// Builds the panel of deck A or B.
@@ -164,6 +193,7 @@ private:
     ui::Root& root_;
     Studio& studio_;
     SwitchResolver& resolver_;
+    Catalog* catalog_{nullptr};
     Settings settings_;
     std::filesystem::path settings_file_;
     Post post_;
@@ -192,6 +222,14 @@ private:
     ui::ProgressBar* aux_bar_{nullptr};
     ui::Grid* cart_grid_{nullptr};
     ui::SegmentedControl* mode_control_{nullptr};
+    ui::SegmentedControl* editor_mode_{nullptr};
+    ui::Slider* length_slider_{nullptr};
+    ui::Label* length_label_{nullptr};
+    ui::CheckBox* outro_box_{nullptr};
+    ui::CrossfadeCurve* curve_{nullptr};
+    ui::CheckBox* gap_box_{nullptr};
+    ui::Slider* gap_slider_{nullptr};
+    ui::Label* gap_label_{nullptr};
     ui::LevelMeter* program_meter_{nullptr};
     std::shared_ptr<ui::StringTableModel> queue_model_;
     ui::Table* queue_table_{nullptr};

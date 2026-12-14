@@ -106,5 +106,93 @@ TEST_F(WindowTest, LinkStatesInStatusBar) {
     paint();
 }
 
+/// Makes a memory catalog with two demo tones.
+std::unique_ptr<Catalog> demo_catalog() {
+    auto catalog = std::move(Catalog::open_memory()).value();
+    for (int i = 0; i < 2; ++i) {
+        library::Track t;
+        t.path = i == 0 ? "demo:30000:440" : "demo:20000:660";
+        t.title = i == 0 ? "First" : "Second";
+        t.artist = "Tone";
+        t.grouping = "Power";
+        t.length_ms = i == 0 ? 30000 : 20000;
+        EXPECT_TRUE(catalog->library().add_track(t).ok());
+    }
+    return catalog;
+}
+
+/// Checks WindowTest: the catalog fills the library, save writes it, and a play goes into its history.
+TEST_F(WindowTest, CatalogFillsLibraryAndLogsPlays) {
+    auto catalog = demo_catalog();
+    window.set_catalog(catalog.get());
+    ASSERT_EQ(window.library_rows().row_count(), 2U);
+    EXPECT_EQ(window.library_rows().cell(0, 2), "Power");
+
+    Track edited = studio.library()[0];
+    edited.title = "First (edit)";
+    edited.cue_in_ms = 500;
+    edited.outro_ms = 26000;
+    window.queue_library_item(0);
+    ASSERT_TRUE(window.save_song_info(0, edited).ok());
+    EXPECT_EQ(window.library_rows().cell(0, 0), "First (edit)");
+    EXPECT_EQ(window.queue_rows().cell(0, 1), "First (edit)");
+    const auto stored = catalog->find(edited.id);
+    ASSERT_TRUE(stored.ok() && stored.value());
+    EXPECT_EQ(stored.value()->title, "First (edit)");
+    EXPECT_EQ(stored.value()->cue_in_ms, 500);
+    EXPECT_EQ(stored.value()->outro_ms, 26000);
+
+    // A cue out before the cue in is not saved.
+    Track wrong = edited;
+    wrong.cue_out_ms = 100;
+    const auto refused = window.save_song_info(0, wrong);
+    ASSERT_FALSE(refused.ok());
+    EXPECT_EQ(refused.error().code, ErrorCode::invalid_argument);
+
+    // The queue starts the edited item. Its play goes into the history of the shared library.
+    EXPECT_TRUE(ctrl('n'));
+    for (int i = 0; i < 200 && !studio.on_air(); ++i) {
+        studio.wait_for_loader();
+        window.tick();
+    }
+    ASSERT_TRUE(studio.on_air().has_value());
+    window.tick();
+    const auto history = catalog->library().history();
+    ASSERT_TRUE(history.ok());
+    ASSERT_EQ(history.value().size(), 1U);
+    EXPECT_EQ(history.value()[0].track, static_cast<library::TrackId>(edited.id));
+    EXPECT_EQ(history.value()[0].source, "air");
+    window.set_catalog(nullptr);
+}
+
+/// Checks WindowTest: the transition editor changes the studio and the settings.
+TEST_F(WindowTest, TransitionEditor) {
+    window.set_transition_length(6250);
+    EXPECT_EQ(window.settings().crossfade.duration_ms, 6250);
+    EXPECT_EQ(studio.crossfade().duration_ms, 6250);
+    window.set_transition_length(60000);
+    EXPECT_EQ(studio.crossfade().duration_ms, 15000);
+    GapSettings gaps;
+    gaps.threshold_db = -60.0f;
+    window.set_gap_killer(gaps);
+    EXPECT_FLOAT_EQ(studio.gap_killer().threshold_db, -60.0f);
+    EXPECT_FLOAT_EQ(window.settings().gaps.threshold_db, -60.0f);
+    window.show_view(View::auto_dj);
+    paint();
+}
+
+/// Checks WindowTest: the song information editor opens on a library item and paints.
+TEST_F(WindowTest, SongInformationDialog) {
+    window.set_media(demo_library(), demo_carts());
+    EXPECT_TRUE(ctrl('i'));  // No selection: no dialog.
+    window.show_song_info(0);
+    window.show_song_info(999);  // Not in the library: no dialog.
+    paint();
+    Track edited = studio.library()[0];
+    edited.intro_ms = edited.duration_ms + 1000;
+    EXPECT_FALSE(window.save_song_info(0, edited).ok());
+    EXPECT_FALSE(window.save_song_info(999, studio.library()[0]).ok());
+}
+
 }  // namespace
 }  // namespace dc::air::app

@@ -16,6 +16,8 @@ A `Track` is one item that Air can play: a song, a jingle, a promotion, an adver
 
 When `duration_ms` is 0, the studio reads the length from the file when it loads the item.
 
+The library keeps the markers as cues. See [library.md](library.md).
+
 ## 2 Decks and the program bus
 
 The studio has three decks. Each deck is a core `Player`.
@@ -42,6 +44,18 @@ Each gain moves in a straight line from the start to the end of a block, so a ga
 | Smooth | Equal-power gains. The total level stays the same during the overlap. This is the default. |
 
 The transition point of an item is its outro marker, when the item has one and the setting permits it. Otherwise, it is the end of play minus the length of the overlap (4 seconds by default). For the cut mode, it is the end of play.
+
+### 3.1 The gap killer
+
+The gap killer (`gap_killer.hpp`) removes the silence at the start and at the end of an item. The loader thread runs `find_gaps()` when it opens the file:
+
+1. It reads the first `max_lead_ms` of the audio (3 seconds by default) and finds the first frame with a level above `threshold_db` (-48 dBFS by default).
+2. It reads the last `max_tail_ms` (10 seconds by default) and finds the last frame above the threshold.
+3. It seeks the reader back to frame 0.
+
+`apply_gaps()` then sets the cue in and the cue out of the item. A marker that is already set stays. Thus a marker from the song information editor always wins. When the gaps are longer than the item, there is no change.
+
+The settings are in the group `gap_killer` of the settings file, and in the Auto DJ view.
 
 ## 4 The queue
 
@@ -82,6 +96,8 @@ The rules ignore the case of ASCII letters. When no song is allowed, the rotatio
 | `start_next()` | The item on the other deck goes on air now. An empty deck first loads the next item. |
 | `play_cart(track)` | The cart loads on the aux deck and plays at once. |
 | `stop(deck)`, `pause(deck)`, `eject(deck)` | Stop and go back to the cue in point, pause, or remove the item. |
+| `set_gap_killer(settings)` | Sets the gap killer for the next loads. |
+| `take_played()` | Gives the items that went on air since the last call. The window logs them in the library. |
 
 ## 7 The clocks
 
@@ -89,4 +105,6 @@ The rules ignore the case of ASCII letters. When no song is allowed, the rotatio
 
 ## 8 Benchmarks
 
-`air_engine_bench` measures the hot paths. In a release build on a 4-core cloud computer, the program bus renders 256 stereo frames with a crossfade and a cart in about 4 µs, and the rotation picks from 20,000 songs in about 2 ms.
+`air_engine_bench` measures the hot paths. In a release build on a 4-core cloud computer, the program bus renders 256 stereo frames with a crossfade and a cart in about 4 µs, and the rotation picks from 20,000 songs in about 2 ms. The gap killer reads the ends of a 4-minute item in about 0.85 ms.
+
+`air_catalog_bench` measures the library: Air reads 10,000 tracks with their cues in about 125 ms at start, a save of the song information takes about 50 µs, and a play log takes about 15 µs.
