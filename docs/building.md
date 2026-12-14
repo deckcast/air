@@ -27,7 +27,7 @@ cmake --preset dev
 cmake --build --preset dev
 ```
 
-On Linux, the `dev` preset needs the development packages of FFmpeg, libcurl, SQLite, FreeType, HarfBuzz, X11, Wayland and xkbcommon.
+On Linux, the `dev` preset needs the development packages of FFmpeg, libcurl, SQLite, xxHash, FreeType, HarfBuzz, X11, Wayland and xkbcommon.
 
 The options of Air:
 
