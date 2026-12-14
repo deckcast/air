@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The DeckCast authors
+
+#include "main_window.hpp"
+
+#include <deckcast/ui/surface.hpp>
+
+#include <gtest/gtest.h>
+
+#include <deque>
+#include <vector>
+
+namespace dc::air::app {
+namespace {
+
+struct WindowTest : ::testing::Test {
+    ui::Root root{ui::Theme::make(ui::Product::air, ui::Mode::dark)};
+    SwitchResolver resolver{std::make_shared<LocalResolver>()};
+    Studio studio{StudioConfig{}, resolver, demo_opener()};
+    std::deque<std::function<void()>> posted;
+    MainWindow window{root,       studio, resolver,
+                      Settings{}, {},     [this](std::function<void()> fn) { posted.push_back(std::move(fn)); },
+                      {}};
+
+    /// Lays out and paints the window, so that the test also covers the paint code.
+    void paint() {
+        const ui::Size size{1280, 800};
+        root.layout(size);
+        ui::SoftwareSurface surface(size, 1.0f);
+        root.paint(surface.begin());
+        surface.end();
+    }
+
+    /// Sends Ctrl and a character to the window.
+    bool ctrl(char c) {
+        ui::KeyEvent e;
+        e.modifiers = ui::mod_control;
+        e.character = c;
+        return window.handle_key(e);
+    }
+};
+
+/// Checks WindowTest: starts on requests and decks.
+TEST_F(WindowTest, StartsOnRequestsAndDecks) {
+    EXPECT_EQ(window.view(), View::requests_decks);
+    paint();
+}
+
+/// Checks WindowTest: shortcuts switch views.
+TEST_F(WindowTest, ShortcutsSwitchViews) {
+    EXPECT_TRUE(ctrl('1'));
+    EXPECT_EQ(window.view(), View::auto_dj);
+    EXPECT_TRUE(ctrl('4'));
+    EXPECT_EQ(window.view(), View::vinyl);
+    EXPECT_TRUE(ctrl('3'));
+    EXPECT_EQ(window.view(), View::live_talk);
+    paint();
+    EXPECT_FALSE(ctrl('x'));
+    ui::KeyEvent plain;
+    plain.character = '1';
+    EXPECT_FALSE(window.handle_key(plain));
+}
+
+/// Checks WindowTest: auto dj shortcut.
+TEST_F(WindowTest, AutoDjShortcut) {
+    EXPECT_FALSE(studio.auto_dj());
+    EXPECT_TRUE(ctrl('d'));
+    EXPECT_TRUE(studio.auto_dj());
+}
+
+/// Checks WindowTest: queue table follows the queue.
+TEST_F(WindowTest, QueueTableFollowsTheQueue) {
+    window.set_media(demo_library(), demo_carts());
+    window.queue_library_item(0);
+    window.queue_library_item(1);
+    window.queue_library_item(99);  // Not in the library: no change.
+    ASSERT_EQ(window.queue_rows().row_count(), 2U);
+    EXPECT_EQ(window.queue_rows().cell(0, 1), "Signal Fire");
+    EXPECT_EQ(window.queue_rows().cell(1, 0), "0:28");  // Starts after the first item, less the 4 s overlap.
+    paint();
+}
+
+/// Checks WindowTest: start next plays the queue.
+TEST_F(WindowTest, StartNextPlaysTheQueue) {
+    window.set_media(demo_library(), demo_carts());
+    window.queue_library_item(2);
+    EXPECT_TRUE(ctrl('n'));
+    for (int i = 0; i < 200 && !studio.on_air(); ++i) {
+        studio.wait_for_loader();
+        window.tick();
+    }
+    ASSERT_TRUE(studio.on_air().has_value());
+    EXPECT_EQ(window.status_text(), "On air: Mira Vale - Cream and Static");
+    paint();
+}
+
+/// Checks WindowTest: empty queue shows message.
+TEST_F(WindowTest, EmptyQueueShowsMessage) {
+    EXPECT_TRUE(ctrl('n'));
+    EXPECT_EQ(window.status_text(), "The queue is empty.");
+}
+
+/// Checks WindowTest: link states in status bar.
+TEST_F(WindowTest, LinkStatesInStatusBar) {
+    window.set_link_states("Keep 0.1.0", "Offline");
+    paint();
+}
+
+/// Makes a memory catalog with two demo tones.
+std::unique_ptr<Catalog> demo_catalog() {
+    auto catalog = std::move(Catalog::open_memory()).value();
+    for (int i = 0; i < 2; ++i) {
+        library::Track t;
+        t.path = i == 0 ? "demo:30000:440" : "demo:20000:660";
+        t.title = i == 0 ? "First" : "Second";
+        t.artist = "Tone";
+        t.grouping = "Power";
+        t.length_ms = i == 0 ? 30000 : 20000;
+        EXPECT_TRUE(catalog->library().add_track(t).ok());
+    }
+    return catalog;
+}
+
+/// Checks WindowTest: the catalog fills the library, save writes it, and a play goes into its history.
+TEST_F(WindowTest, CatalogFillsLibraryAndLogsPlays) {
+    auto catalog = demo_catalog();
+    window.set_catalog(catalog.get());
+    ASSERT_EQ(window.library_rows().row_count(), 2U);
+    EXPECT_EQ(window.library_rows().cell(0, 2), "Power");
+
+    Track edited = studio.library()[0];
+    edited.title = "First (edit)";
+    edited.cue_in_ms = 500;
+    edited.outro_ms = 26000;
+    window.queue_library_item(0);
+    ASSERT_TRUE(window.save_song_info(0, edited).ok());
+    EXPECT_EQ(window.library_rows().cell(0, 0), "First (edit)");
+    EXPECT_EQ(window.queue_rows().cell(0, 1), "First (edit)");
+    const auto stored = catalog->find(edited.id);
+    ASSERT_TRUE(stored.ok() && stored.value());
+    EXPECT_EQ(stored.value()->title, "First (edit)");
+    EXPECT_EQ(stored.value()->cue_in_ms, 500);
+    EXPECT_EQ(stored.value()->outro_ms, 26000);
+
+    // A cue out before the cue in is not saved.
+    Track wrong = edited;
+    wrong.cue_out_ms = 100;
+    const auto refused = window.save_song_info(0, wrong);
+    ASSERT_FALSE(refused.ok());
+    EXPECT_EQ(refused.error().code, ErrorCode::invalid_argument);
+
+    // The queue starts the edited item. Its play goes into the history of the shared library.
+    EXPECT_TRUE(ctrl('n'));
+    for (int i = 0; i < 200 && !studio.on_air(); ++i) {
+        studio.wait_for_loader();
+        window.tick();
+    }
+    ASSERT_TRUE(studio.on_air().has_value());
+    window.tick();
+    const auto plays = catalog->plays_since(0);
+    ASSERT_TRUE(plays.ok());
+    ASSERT_EQ(plays.value().size(), 1U);
+    EXPECT_EQ(plays.value()[0].track_id, edited.id);
+    EXPECT_EQ(plays.value()[0].title, "First (edit)");
+    const auto stats = catalog->play_stats(edited.id);
+    ASSERT_TRUE(stats.ok());
+    EXPECT_EQ(stats.value().play_count, 1);
+    // The statistics of the other programs do not change.
+    const auto floor = catalog->library().play_stats(library::apps::floor, static_cast<library::TrackId>(edited.id));
+    ASSERT_TRUE(floor.ok());
+    EXPECT_EQ(floor.value().play_count, 0);
+
+    // A new window (a restart) fills the rotation history from Air's play log.
+    ui::Root other_root{ui::Theme::make(ui::Product::air, ui::Mode::dark)};
+    Studio restarted{StudioConfig{}, resolver, demo_opener()};
+    MainWindow again{other_root, restarted, resolver, Settings{}, {}, [](std::function<void()>) {}, {}};
+    again.set_catalog(catalog.get());
+    ASSERT_EQ(restarted.rotation().history().size(), 1U);
+    EXPECT_EQ(restarted.rotation().history()[0].id, edited.id);
+    window.set_catalog(nullptr);
+}
+
+/// Checks WindowTest: the transition editor changes the studio and the settings.
+TEST_F(WindowTest, TransitionEditor) {
+    window.set_transition_length(6250);
+    EXPECT_EQ(window.settings().crossfade.duration_ms, 6250);
+    EXPECT_EQ(studio.crossfade().duration_ms, 6250);
+    window.set_transition_length(60000);
+    EXPECT_EQ(studio.crossfade().duration_ms, 15000);
+    GapSettings gaps;
+    gaps.threshold_db = -60.0f;
+    window.set_gap_killer(gaps);
+    EXPECT_FLOAT_EQ(studio.gap_killer().threshold_db, -60.0f);
+    EXPECT_FLOAT_EQ(window.settings().gaps.threshold_db, -60.0f);
+    window.show_view(View::auto_dj);
+    paint();
+}
+
+/// Checks WindowTest: the song information editor opens on a library item and paints.
+TEST_F(WindowTest, SongInformationDialog) {
+    window.set_media(demo_library(), demo_carts());
+    EXPECT_TRUE(ctrl('i'));  // No selection: no dialog.
+    window.show_song_info(0);
+    window.show_song_info(999);  // Not in the library: no dialog.
+    paint();
+    Track edited = studio.library()[0];
+    edited.intro_ms = edited.duration_ms + 1000;
+    EXPECT_FALSE(window.save_song_info(0, edited).ok());
+    EXPECT_FALSE(window.save_song_info(999, studio.library()[0]).ok());
+}
+
+}  // namespace
+}  // namespace dc::air::app
