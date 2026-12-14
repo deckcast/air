@@ -138,7 +138,12 @@ TEST(Catalog, PlaysStaySeparate) {
     auto id = catalog->library().add_track(library_track("/m/b.flac", "Song", "Band"));
     ASSERT_TRUE(id.ok());
     // A play by a different program.
-    ASSERT_TRUE(catalog->library().record_play(id.value(), 1'000, "floor:deck1").ok());
+    library::PlayRecord floor_play;
+    floor_play.app = std::string(library::apps::floor);
+    floor_play.track = id.value();
+    floor_play.played_at_ms = 1'000;
+    floor_play.source = "deck1";
+    ASSERT_TRUE(catalog->library().record_play(floor_play).ok());
 
     auto found = catalog->find(static_cast<u64>(id.value()));
     ASSERT_TRUE(found.ok() && found.value());
@@ -148,20 +153,23 @@ TEST(Catalog, PlaysStaySeparate) {
     ASSERT_TRUE(catalog->record_play(t, 2'000).ok());
     ASSERT_TRUE(catalog->record_play(t, 3'000).ok());
 
-    const auto shared = catalog->library().find_track(id.value());
-    ASSERT_TRUE(shared.ok());
-    EXPECT_EQ(shared.value()->play_count, 1);
-    EXPECT_EQ(shared.value()->last_played_ms, 1'000);
-    const auto history = catalog->library().history();
-    ASSERT_TRUE(history.ok());
-    ASSERT_EQ(history.value().size(), 1U);
-    EXPECT_EQ(history.value()[0].source, "floor:deck1");
+    const auto floor_stats = catalog->library().play_stats(library::apps::floor, id.value());
+    ASSERT_TRUE(floor_stats.ok());
+    EXPECT_EQ(floor_stats.value().play_count, 1);
+    EXPECT_EQ(floor_stats.value().last_played_ms, 1'000);
+    const auto floor_history =
+        catalog->library().history(library::HistoryQuery{std::string(library::apps::floor), {}, {}, 100});
+    ASSERT_TRUE(floor_history.ok());
+    ASSERT_EQ(floor_history.value().size(), 1U);
+    EXPECT_EQ(floor_history.value()[0].source, "deck1");
 
     const auto stats = catalog->play_stats(t.id);
     ASSERT_TRUE(stats.ok());
     EXPECT_EQ(stats.value().play_count, 2);
     EXPECT_EQ(stats.value().last_played_ms, 3'000);
-    const auto none = catalog->play_stats(999);
+    auto other = catalog->library().add_track(library_track("/m/c.flac", "Other", "Band"));
+    ASSERT_TRUE(other.ok());
+    const auto none = catalog->play_stats(static_cast<u64>(other.value()));
     ASSERT_TRUE(none.ok());
     EXPECT_EQ(none.value().play_count, 0);
     EXPECT_FALSE(none.value().last_played_ms);
@@ -188,7 +196,9 @@ TEST(Catalog, PlaysSince) {
     EXPECT_EQ(plays.value()[2].title, "Station ID");
     auto all = catalog->plays_since(0);
     ASSERT_TRUE(all.ok());
-    EXPECT_EQ(all.value().size(), 5U);
+    ASSERT_EQ(all.value().size(), 5U);
+    EXPECT_EQ(all.value()[0].category, "c1000");
+    EXPECT_EQ(all.value()[4].category, "c5000");
 }
 
 /// Checks Catalog: search finds a track by its artist.

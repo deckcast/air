@@ -15,9 +15,9 @@
 ///   cue out = a memory cue with the name "Cue out".
 /// The category is the grouping tag. When the grouping is empty, the category is the genre.
 ///
-/// Air keeps its playout statistics in its own table (air_play, module "air"). It does not change the play
-/// count, the last play or the play history of the shared library, so that the statistics of each
-/// program stay separate.
+/// Each program keeps its own playout statistics. Air records its plays in the play log of the library
+/// with the program library::apps::air, so the play counts of the other programs do not change. Air's own
+/// table air_play (module "air") adds the radio data of each play: the category, the kind and the request.
 ///
 /// A Catalog is for one thread at a time. It is not for the audio thread.
 
@@ -57,6 +57,7 @@ inline constexpr int catalog_schema_version = 1;
 
 /// One play in Air's play log.
 struct AirPlay {
+    library::PlayId play_id{0};       ///< The ID of the play in the play log of the library.
     u64 track_id{0};                  ///< The library ID, or 0 for an item that is not in the library.
     s64 played_at_ms{0};              ///< When the item went on air, in milliseconds since 1970.
     std::string title;                ///< The title at the time of the play.
@@ -66,12 +67,6 @@ struct AirPlay {
     TrackKind kind{TrackKind::song};  ///< The kind of the item.
     bool request{false};              ///< A listener asked for the item.
     std::string requested_by;         ///< The name of the listener, for a request.
-};
-
-/// Air's statistics of one track.
-struct PlayStats {
-    s64 play_count{0};                  ///< How many times Air played the track.
-    std::optional<s64> last_played_ms;  ///< The last play by Air, or no value.
 };
 
 /// Makes an Air track from a library track and its cues.
@@ -112,15 +107,15 @@ public:
     /// Writes the tags and the markers of a track that the library has.
     [[nodiscard]] Result<void> save(const Track& track);
 
-    /// Adds a play to Air's play log, at a time in milliseconds since 1970. An item that is not in the
-    /// library (ID 0) goes into the log too. The statistics of the shared library do not change.
-    [[nodiscard]] Result<void> record_play(const Track& track, s64 played_at_ms);
+    /// Adds a play to Air's play log, at a time in milliseconds since 1970, and gives its ID. An item that is
+    /// not in the library (ID 0) goes into the log too. The statistics of the other programs do not change.
+    [[nodiscard]] Result<library::PlayId> record_play(const Track& track, s64 played_at_ms);
 
     /// Gives the plays of Air at or after a time, oldest first, at most limit plays (the newest ones).
     [[nodiscard]] Result<std::vector<AirPlay>> plays_since(s64 since_ms, int limit = 10000);
 
     /// Gives Air's statistics of one track.
-    [[nodiscard]] Result<PlayStats> play_stats(u64 id);
+    [[nodiscard]] Result<library::PlayStats> play_stats(u64 id);
 
     /// Gives the IDs of the tracks that agree with a search text.
     [[nodiscard]] Result<std::vector<u64>> search(std::string_view text);

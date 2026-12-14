@@ -107,4 +107,4 @@ The rules ignore the case of ASCII letters. When no song is allowed, the rotatio
 
 `air_engine_bench` measures the hot paths. In a release build on a 4-core cloud computer, the program bus renders 256 stereo frames with a crossfade and a cart in about 4 µs, and the rotation picks from 20,000 songs in about 2 ms. The gap killer reads the ends of a 4-minute item in about 0.85 ms.
 
-`air_catalog_bench` measures the library: Air reads 10,000 tracks with their cues in about 125 ms at start, a save of the song information takes about 50 µs, a play log takes about 6 µs, and Air reads 5,000 recent plays for the rotation in about 2.3 ms.
+`air_catalog_bench` measures the library: Air reads 10,000 tracks with their cues in about 125 ms at start, a save of the song information takes about 50 µs, a play log takes about 11 µs, and Air reads 5,000 recent plays for the rotation in about 3.7 ms.

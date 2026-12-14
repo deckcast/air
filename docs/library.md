@@ -47,22 +47,23 @@ A marker with the value 0 has no cue. A save replaces only these cues. The hot c
 | `save(track)` | Writes the title, the artist, the album, the category and the markers in one transaction. A category that is the same as the genre does not go into an empty grouping. |
 | `record_play(track, time)` | Adds a play to Air's play log. See section 5. |
 | `plays_since(time, limit)` | Gives Air's plays at or after the time, oldest first. |
-| `play_stats(id)` | Gives how many times Air played a track, and the last play. |
+| `play_stats(id)` | Gives how many times Air played a track, and Air's last play of it. |
 | `search(text)` | Gives the IDs of the tracks that agree with the text. |
 
 The library records each change in the change log of the database, with the origin "air".
 
 ## 5 Playout statistics
 
-Each program of the suite keeps its playout statistics separate. Air does not change the play count, the last play or the play history of the shared library. Thus the plays of Floor or of a listener in a different program have no effect on Auto DJ, and the plays of Air have no effect on the other programs.
+Each program of the suite keeps its playout statistics separate. Air records each play in the play log of the library (`play_log`, library schema version 5) with the program `air`. The library then changes the play count and the last play of the track for Air only (`play_stats`). The plays of Floor, Vox and the other programs have no effect on Auto DJ, and the plays of Air have no effect on the other programs.
 
-Air keeps its plays in its own table `air_play` (schema module `air`, version 1) in the same database. Air migrates the table when it opens the database. Each row has:
+The play log keeps the track ID, the time, and the title, the artist and the album at the time of the play. An item that is not in the library, for example a cart, has no track ID.
+
+Air's own table `air_play` (schema module `air`, version 1) adds the radio data of each play. Air migrates the table when it opens the database. The play and its radio data go into the database in one transaction.
 
 | Column | Contents |
 | --- | --- |
-| `track_id` | The library ID, or NULL for an item that is not in the library, for example a cart. |
-| `played_at_ms` | When the item went on air, in milliseconds since 1970. |
-| `title`, `artist`, `album`, `category` | The data of the item at the time of the play. |
+| `play_id` | The ID of the play in `play_log`. |
+| `category` | The category at the time of the play. |
 | `kind` | The kind of the item: 0 song, 1 jingle, 2 promo, 3 advert, 4 sweeper, 5 voice track. |
 | `request`, `requested_by` | 1 and the name of the listener for a request. |
 

@@ -9,6 +9,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <unordered_map>
 #include <utility>
 
 namespace dc::air {
@@ -263,85 +264,102 @@ Result<void> Catalog::save(const Track& track) {
     return transaction.value().commit();
 }
 
-/// Inserts one row into air_play. The library tables do not change.
-Result<void> Catalog::record_play(const Track& track, s64 played_at_ms) {
-    const db::Value id = track.id != 0 ? db::Value{static_cast<s64>(track.id)} : db::Value{nullptr};
+/// Records the play in the play log of the library with the program "air", then adds its radio data, in
+/// one transaction.
+Result<library::PlayId> Catalog::record_play(const Track& track, s64 played_at_ms) {
+    auto transaction = db::Transaction::begin(library_->connection());
+    if (!transaction.ok()) {
+        return transaction.error();
+    }
+    library::PlayRecord record;
+    record.app = std::string(library::apps::air);
+    if (track.id != 0) {
+        record.track = static_cast<library::TrackId>(track.id);
+    }
+    record.played_at_ms = played_at_ms;
+    record.title = track.title;
+    record.artist = track.artist;
+    record.album = track.album;
+    auto play = library_->record_play(record);
+    if (!play.ok()) {
+        return play.error();
+    }
     auto inserted = library_->connection().run(
-        "INSERT INTO air_play (track_id, played_at_ms, title, artist, album, category, kind, request, requested_by) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        {id, played_at_ms, track.title, track.artist, track.album, track.category, static_cast<s64>(track.kind),
-         s64{track.request ? 1 : 0}, track.requested_by});
+        "INSERT INTO air_play (play_id, category, kind, request, requested_by) VALUES (?, ?, ?, ?, ?)",
+        {play.value(), track.category, static_cast<s64>(track.kind), s64{track.request ? 1 : 0}, track.requested_by});
     if (!inserted.ok()) {
         return inserted.error();
     }
-    return {};
+    if (auto committed = transaction.value().commit(); !committed.ok()) {
+        return committed.error();
+    }
+    return play.value();
 }
 
-/// Selects the newest plays since the time, then puts them in time order.
+/// Reads the plays from the play log of the library, then their radio data from air_play.
 Result<std::vector<AirPlay>> Catalog::plays_since(s64 since_ms, int limit) {
-    auto& c = library_->connection();
-    const std::string sql =
-        "SELECT track_id, played_at_ms, title, artist, album, category, kind, request, requested_by FROM air_play "
-        "WHERE played_at_ms >= ? ORDER BY played_at_ms DESC, id DESC" +
-        std::string(c.backend() == db::Backend::sqlite || c.backend() == db::Backend::mysql
-                        ? " LIMIT ?"
-                        : " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY");
-    auto statement = c.prepare(sql);
-    if (!statement.ok()) {
-        return statement.error();
-    }
-    auto& st = *statement.value();
-    if (auto bound = st.bind(1, since_ms); !bound.ok()) {
-        return bound.error();
-    }
-    if (auto bound = st.bind(2, s64{limit}); !bound.ok()) {
-        return bound.error();
+    auto entries = library_->history(library::HistoryQuery{std::string(library::apps::air), since_ms, {}, limit});
+    if (!entries.ok()) {
+        return entries.error();
     }
     std::vector<AirPlay> out;
-    for (;;) {
-        auto row = st.step();
-        if (!row.ok()) {
-            return row.error();
-        }
-        if (!row.value()) {
-            break;
-        }
+    out.reserve(entries.value().size());
+    // history() gives the newest first. Air gives the oldest first.
+    for (auto it = entries.value().rbegin(); it != entries.value().rend(); ++it) {
         AirPlay p;
-        p.track_id = st.is_null(0) ? 0 : static_cast<u64>(st.column_int(0));
-        p.played_at_ms = st.column_int(1);
-        p.title = st.column_text(2);
-        p.artist = st.column_text(3);
-        p.album = st.column_text(4);
-        p.category = st.column_text(5);
-        const s64 kind = st.column_int(6);
-        p.kind = kind >= 0 && kind <= static_cast<s64>(TrackKind::voice_track) ? static_cast<TrackKind>(kind)
-                                                                               : TrackKind::song;
-        p.request = st.column_int(7) != 0;
-        p.requested_by = st.column_text(8);
+        p.play_id = it->id;
+        p.track_id = it->track ? static_cast<u64>(*it->track) : 0;
+        p.played_at_ms = it->played_at_ms;
+        p.title = it->title;
+        p.artist = it->artist;
+        p.album = it->album;
         out.push_back(std::move(p));
     }
-    std::reverse(out.begin(), out.end());
-    return out;
-}
-
-/// Counts the plays of the track and finds the last one.
-Result<PlayStats> Catalog::play_stats(u64 id) {
-    auto rows = library_->connection().query("SELECT COUNT(*), MAX(played_at_ms) FROM air_play WHERE track_id = ?",
-                                             {static_cast<s64>(id)});
+    if (out.empty()) {
+        return out;
+    }
+    // One query for the radio data of the range of play IDs.
+    const auto [low, high] = std::minmax_element(
+        out.begin(), out.end(), [](const AirPlay& a, const AirPlay& b) { return a.play_id < b.play_id; });
+    auto rows = library_->connection().query(
+        "SELECT play_id, category, kind, request, requested_by FROM air_play WHERE play_id >= ? AND play_id <= ?",
+        {low->play_id, high->play_id});
     if (!rows.ok()) {
         return rows.error();
     }
-    PlayStats stats;
-    if (!rows.value().rows.empty()) {
-        const auto& row = rows.value().rows[0];
-        if (const auto* count = std::get_if<s64>(&row[0])) {
-            stats.play_count = *count;
-        }
-        if (const auto* last = std::get_if<s64>(&row[1])) {
-            stats.last_played_ms = *last;
+    std::unordered_map<library::PlayId, const std::vector<db::Value>*> details;
+    for (const auto& row : rows.value().rows) {
+        if (const auto* id = std::get_if<s64>(&row[0])) {
+            details.emplace(*id, &row);
         }
     }
-    return stats;
+    const auto text = [](const db::Value& v) {
+        const auto* s = std::get_if<std::string>(&v);
+        return s != nullptr ? *s : std::string();
+    };
+    const auto number = [](const db::Value& v) {
+        const auto* n = std::get_if<s64>(&v);
+        return n != nullptr ? *n : s64{0};
+    };
+    for (auto& p : out) {
+        const auto found = details.find(p.play_id);
+        if (found == details.end()) {
+            continue;
+        }
+        const auto& row = *found->second;
+        p.category = text(row[1]);
+        const s64 kind = number(row[2]);
+        p.kind = kind >= 0 && kind <= static_cast<s64>(TrackKind::voice_track) ? static_cast<TrackKind>(kind)
+                                                                               : TrackKind::song;
+        p.request = number(row[3]) != 0;
+        p.requested_by = text(row[4]);
+    }
+    return out;
+}
+
+/// Reads the statistics of the track in the program "air".
+Result<library::PlayStats> Catalog::play_stats(u64 id) {
+    return library_->play_stats(library::apps::air, static_cast<library::TrackId>(id));
 }
 
 /// Searches the library and converts the IDs.

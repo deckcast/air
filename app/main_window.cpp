@@ -807,7 +807,9 @@ void MainWindow::tick() {
     }
     for (const auto& played : studio_.take_played()) {
         if (catalog_ != nullptr) {
-            report(catalog_->record_play(played, now));
+            if (auto logged = catalog_->record_play(played, now); !logged.ok()) {
+                set_status(logged.error().message);
+            }
         }
     }
     const s64 day = local_ms_of_day(clock_());
