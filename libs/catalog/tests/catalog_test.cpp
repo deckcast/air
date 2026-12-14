@@ -131,17 +131,64 @@ TEST(Catalog, SaveUnknownTrack) {
     EXPECT_FALSE(found.value());
 }
 
-/// Checks Catalog: a play goes into the history with the source "air".
-TEST(Catalog, RecordPlay) {
+/// Checks Catalog: a play goes into Air's log, and the statistics of the shared library do not change.
+TEST(Catalog, PlaysStaySeparate) {
     auto catalog = memory_catalog();
     ASSERT_TRUE(catalog);
     auto id = catalog->library().add_track(library_track("/m/b.flac", "Song", "Band"));
     ASSERT_TRUE(id.ok());
-    ASSERT_TRUE(catalog->record_play(static_cast<u64>(id.value()), 1'700'000'000'000).ok());
-    auto history = catalog->library().history();
+    // A play by a different program.
+    ASSERT_TRUE(catalog->library().record_play(id.value(), 1'000, "floor:deck1").ok());
+
+    auto found = catalog->find(static_cast<u64>(id.value()));
+    ASSERT_TRUE(found.ok() && found.value());
+    Track t = *found.value();
+    t.request = true;
+    t.requested_by = "Sam";
+    ASSERT_TRUE(catalog->record_play(t, 2'000).ok());
+    ASSERT_TRUE(catalog->record_play(t, 3'000).ok());
+
+    const auto shared = catalog->library().find_track(id.value());
+    ASSERT_TRUE(shared.ok());
+    EXPECT_EQ(shared.value()->play_count, 1);
+    EXPECT_EQ(shared.value()->last_played_ms, 1'000);
+    const auto history = catalog->library().history();
     ASSERT_TRUE(history.ok());
     ASSERT_EQ(history.value().size(), 1U);
-    EXPECT_EQ(history.value()[0].source, "air");
+    EXPECT_EQ(history.value()[0].source, "floor:deck1");
+
+    const auto stats = catalog->play_stats(t.id);
+    ASSERT_TRUE(stats.ok());
+    EXPECT_EQ(stats.value().play_count, 2);
+    EXPECT_EQ(stats.value().last_played_ms, 3'000);
+    const auto none = catalog->play_stats(999);
+    ASSERT_TRUE(none.ok());
+    EXPECT_EQ(none.value().play_count, 0);
+    EXPECT_FALSE(none.value().last_played_ms);
+}
+
+/// Checks Catalog: plays_since gives the newest plays in time order, with items that are not in the library.
+TEST(Catalog, PlaysSince) {
+    auto catalog = memory_catalog();
+    ASSERT_TRUE(catalog);
+    Track jingle;
+    jingle.title = "Station ID";
+    jingle.kind = TrackKind::jingle;
+    for (s64 at = 1'000; at <= 5'000; at += 1'000) {
+        jingle.category = "c" + std::to_string(at);
+        ASSERT_TRUE(catalog->record_play(jingle, at).ok());
+    }
+    auto plays = catalog->plays_since(2'000, 3);
+    ASSERT_TRUE(plays.ok()) << plays.error().message;
+    ASSERT_EQ(plays.value().size(), 3U);
+    EXPECT_EQ(plays.value()[0].played_at_ms, 3'000);
+    EXPECT_EQ(plays.value()[2].played_at_ms, 5'000);
+    EXPECT_EQ(plays.value()[2].track_id, 0U);
+    EXPECT_EQ(plays.value()[2].kind, TrackKind::jingle);
+    EXPECT_EQ(plays.value()[2].title, "Station ID");
+    auto all = catalog->plays_since(0);
+    ASSERT_TRUE(all.ok());
+    EXPECT_EQ(all.value().size(), 5U);
 }
 
 /// Checks Catalog: search finds a track by its artist.

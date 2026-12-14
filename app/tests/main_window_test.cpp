@@ -157,11 +157,23 @@ TEST_F(WindowTest, CatalogFillsLibraryAndLogsPlays) {
     }
     ASSERT_TRUE(studio.on_air().has_value());
     window.tick();
+    const auto plays = catalog->plays_since(0);
+    ASSERT_TRUE(plays.ok());
+    ASSERT_EQ(plays.value().size(), 1U);
+    EXPECT_EQ(plays.value()[0].track_id, edited.id);
+    EXPECT_EQ(plays.value()[0].title, "First (edit)");
+    // The statistics of the shared library do not change.
     const auto history = catalog->library().history();
     ASSERT_TRUE(history.ok());
-    ASSERT_EQ(history.value().size(), 1U);
-    EXPECT_EQ(history.value()[0].track, static_cast<library::TrackId>(edited.id));
-    EXPECT_EQ(history.value()[0].source, "air");
+    EXPECT_TRUE(history.value().empty());
+
+    // A new window (a restart) fills the rotation history from Air's play log.
+    ui::Root other_root{ui::Theme::make(ui::Product::air, ui::Mode::dark)};
+    Studio restarted{StudioConfig{}, resolver, demo_opener()};
+    MainWindow again{other_root, restarted, resolver, Settings{}, {}, [](std::function<void()>) {}, {}};
+    again.set_catalog(catalog.get());
+    ASSERT_EQ(restarted.rotation().history().size(), 1U);
+    EXPECT_EQ(restarted.rotation().history()[0].id, edited.id);
     window.set_catalog(nullptr);
 }
 

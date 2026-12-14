@@ -57,11 +57,27 @@ BENCHMARK(BM_CatalogSave)->Unit(benchmark::kMicrosecond);
 /// Measures the play log, which runs at the start of each item.
 void BM_CatalogRecordPlay(benchmark::State& state) {
     auto catalog = filled_catalog(1000);
+    const auto track = std::move(*catalog->find(42).value());
     dc::s64 at = 1'700'000'000'000;
     for (auto _ : state) {
-        benchmark::DoNotOptimize(catalog->record_play(42, at++));
+        benchmark::DoNotOptimize(catalog->record_play(track, at++));
     }
 }
 BENCHMARK(BM_CatalogRecordPlay)->Unit(benchmark::kMicrosecond);
+
+/// Measures the read of the recent plays at start, which fills the history of the rotation.
+void BM_CatalogPlaysSince(benchmark::State& state) {
+    auto catalog = filled_catalog(1000);
+    const auto track = std::move(*catalog->find(42).value());
+    for (dc::s64 i = 0; i < state.range(0); ++i) {
+        (void)catalog->record_play(track, 1'000 + i);
+    }
+    for (auto _ : state) {
+        auto plays = catalog->plays_since(0, 10000);
+        benchmark::DoNotOptimize(plays);
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(BM_CatalogPlaysSince)->Arg(500)->Arg(5000)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

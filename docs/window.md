@@ -44,7 +44,7 @@ At start, the window reads the tracks of the shared DeckCast music library. See 
 
 **File › Add files to the library** adds audio files and folders to the shared library. The library reads their tags. When there is no library database, a file name "Artist - Title.ext" gives the artist and the title, and the items stay in memory.
 
-Each item that goes on air goes into the play history of the library.
+Each item that goes on air goes into Air's own play log. The play counts of the shared library and of the other programs do not change. See [library.md](library.md), section 5.
 
 ### 4.1 Song information
 

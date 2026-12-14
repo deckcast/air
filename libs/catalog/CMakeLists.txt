@@ -6,6 +6,7 @@
 air_add_library(catalog
   SOURCES
     src/catalog.cpp
+    src/catalog_schema.cpp
   DEPS
     deckcast::air_engine
     deckcast::db

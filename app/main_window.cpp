@@ -624,6 +624,24 @@ void MainWindow::set_catalog(Catalog* catalog) {
         studio_.set_library(std::move(tracks).value());
         refresh_library();
     }
+    // Air's own plays fill the history of the rotation, so that the separation rules continue after a
+    // restart. The plays of the other programs have no effect on Auto DJ.
+    const SeparationRules& rules = studio_.rotation().rules();
+    const s64 window = std::max({rules.artist_ms, rules.title_ms, rules.album_ms, rules.track_ms});
+    const s64 now = now_ms();
+    if (auto plays = catalog_->plays_since(now - window); plays.ok()) {
+        for (const auto& p : plays.value()) {
+            Track t;
+            t.id = p.track_id;
+            t.title = p.title;
+            t.artist = p.artist;
+            t.album = p.album;
+            studio_.rotation().record(t, p.played_at_ms);
+        }
+    } else {
+        set_status("Air's play log could not be read: " + plays.error().message);
+        return;
+    }
     set_status("Music library " + catalog_->name() + ": " + std::to_string(count) + " items.");
 }
 
@@ -788,8 +806,8 @@ void MainWindow::tick() {
         set_status(std::move(m));
     }
     for (const auto& played : studio_.take_played()) {
-        if (catalog_ != nullptr && played.id != 0) {
-            report(catalog_->record_play(played.id, now));
+        if (catalog_ != nullptr) {
+            report(catalog_->record_play(played, now));
         }
     }
     const s64 day = local_ms_of_day(clock_());

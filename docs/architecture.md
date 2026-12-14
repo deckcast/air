@@ -5,7 +5,7 @@
 | Part | Folder | Contents |
 | --- | --- | --- |
 | `air_engine` | `libs/engine` | The playout engine. It has no user interface. See [engine.md](engine.md). |
-| `air_catalog` | `libs/catalog` | Air's part of the shared DeckCast music library: tracks, cue markers and the play log. See [library.md](library.md). |
+| `air_catalog` | `libs/catalog` | Air's part of the shared DeckCast music library: tracks and cue markers, and Air's own play log. See [library.md](library.md). |
 | `air_app` and `deckcast-air` | `app` | The window program. See [window.md](window.md). |
 | DeckCast core | `external/core` | The shared libraries of the suite, as a git submodule. |
 
