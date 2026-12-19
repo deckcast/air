@@ -63,4 +63,9 @@ if(AIR_BUILD_APP)
     REPOSITORY https://github.com/deckcast/air
     LICENSE GPL-3.0-or-later
     LICENSE_FILE ${PROJECT_SOURCE_DIR}/LICENSE)
+  # The app icon in the program file, the app bundle and the Linux menu. See external/core/docs/app-icons.md.
+  dc_add_app_icon(deckcast-air
+    PRODUCT air
+    VERSION ${PROJECT_VERSION}
+    COMMENT "Radio automation, live assist and streaming")
 endif()
