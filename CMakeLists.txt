@@ -12,9 +12,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(AIR_BUILD_TESTS "Build the GoogleTest executables of Air" ON)
-option(AIR_BUILD_BENCHMARKS "Build the Google Benchmark executables of Air" OFF)
-option(AIR_BUILD_APP "Build the Air window program" ON)
+# The shared presets of core set the defaults of these options (cmake/presets/app-presets.json).
+include(external/core/cmake/AppOptions.cmake)
+dc_app_option(AIR_BUILD_TESTS TESTS "Build the GoogleTest executables of Air" ON)
+dc_app_option(AIR_BUILD_BENCHMARKS BENCHMARKS "Build the Google Benchmark executables of Air" OFF)
+dc_app_option(AIR_BUILD_APP APP "Build the Air window program" ON)
 
 # Core is a git submodule. Its own tests, benchmarks and examples are not built here: core's CI
 # runs them. Its options are set as normal variables, which its option() calls keep (CMP0077).
