@@ -68,16 +68,8 @@ TEST_F(WindowTest, StartsOnRequestsAndDecks) {
 
 /// Checks WindowTest: all commands are valid, and each command is in a menu.
 TEST_F(WindowTest, CommandsAreInTheMenus) {
-    const auto& problems = window.commands().problems();
+    const auto problems = window.problems();
     EXPECT_TRUE(problems.empty()) << problems.front();
-    usize items = 0;
-    for (const auto& menu : window.menu_bar().menus()) {
-        for (const auto& item : menu.items) {
-            items += item.action ? 1U : 0U;
-            items += item.submenu.size();
-        }
-    }
-    EXPECT_EQ(items, window.commands().commands().size());
 }
 
 /// Checks WindowTest: the menu shows a check mark at the present transition.

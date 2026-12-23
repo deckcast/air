@@ -36,10 +36,6 @@ TEST(Clock, TopOfHour) {
 TEST(Clock, Formats) {
     EXPECT_EQ(format_clock(((14 * 60 + 58) * 60 + 7) * 1000LL + 999), "14:58:07");
     EXPECT_EQ(format_clock(kDayMs + 1000), "00:00:01");
-    EXPECT_EQ(format_duration(0), "0:00");
-    EXPECT_EQ(format_duration(65999), "1:05");
-    EXPECT_EQ(format_duration(-12000), "-0:12");
-    EXPECT_EQ(format_duration(3723000), "1:02:03");
 }
 
 /// Checks Clock: local time is in one day.

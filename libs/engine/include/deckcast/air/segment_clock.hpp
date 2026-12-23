@@ -60,7 +60,4 @@ inline constexpr s64 kDayMs = 24LL * 60 * 60 * 1000;
 /// Writes a time of day as "HH:MM:SS".
 [[nodiscard]] std::string format_clock(s64 ms_of_day);
 
-/// Writes a length as "M:SS", or "H:MM:SS" from one hour. A negative length starts with "-".
-[[nodiscard]] std::string format_duration(s64 ms);
-
 }  // namespace dc::air
