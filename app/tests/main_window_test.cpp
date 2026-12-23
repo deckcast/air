@@ -38,6 +38,26 @@ struct WindowTest : ::testing::Test {
         e.character = c;
         return window.handle_key(e);
     }
+
+    /// Sends the Delete key to the window.
+    bool del() {
+        ui::KeyEvent e;
+        e.key = ui::Key::del;
+        return window.handle_key(e);
+    }
+
+    /// Finds the table that shows a model, or gives nullptr.
+    static ui::Table* find_table(ui::Widget& from, const ui::TableModel& model) {
+        if (auto* table = dynamic_cast<ui::Table*>(&from); table != nullptr && &table->model() == &model) {
+            return table;
+        }
+        for (const auto& child : from.children()) {
+            if (ui::Table* found = find_table(*child, model)) {
+                return found;
+            }
+        }
+        return nullptr;
+    }
 };
 
 /// Checks WindowTest: starts on requests and decks.
@@ -59,6 +79,41 @@ TEST_F(WindowTest, ShortcutsSwitchViews) {
     ui::KeyEvent plain;
     plain.character = '1';
     EXPECT_FALSE(window.handle_key(plain));
+}
+
+/// Checks WindowTest: Ctrl+O opens the file dialog, and no shortcut acts behind the dialog.
+TEST_F(WindowTest, AddFilesShortcut) {
+    paint();
+    EXPECT_TRUE(ctrl('o'));
+    EXPECT_EQ(root.popup_count(), 1U);
+    EXPECT_FALSE(ctrl('o'));
+    EXPECT_FALSE(ctrl('1'));
+    EXPECT_EQ(root.popup_count(), 1U);
+    EXPECT_EQ(window.view(), View::requests_decks);
+}
+
+/// Checks WindowTest: Delete removes the selected items, and only when the queue table has the focus.
+TEST_F(WindowTest, DeleteShortcutRemovesFromTheQueue) {
+    window.set_media(demo_library(), demo_carts());
+    for (usize i = 0; i < 3; ++i) {
+        window.queue_library_item(i);
+    }
+    paint();
+    ui::Table* queue = find_table(*root.content(), window.queue_rows());
+    ui::Table* library = find_table(*root.content(), window.library_rows());
+    ASSERT_NE(queue, nullptr);
+    ASSERT_NE(library, nullptr);
+    queue->select(root.context(), 1);
+
+    root.set_focus(library);
+    EXPECT_FALSE(del());
+    EXPECT_EQ(window.queue_rows().row_count(), 3U);
+
+    root.set_focus(queue);
+    EXPECT_TRUE(del());
+    ASSERT_EQ(window.queue_rows().row_count(), 2U);
+    EXPECT_EQ(window.queue_rows().cell(0, 1), "Signal Fire");
+    EXPECT_EQ(window.queue_rows().cell(1, 1), "Cream and Static");
 }
 
 /// Checks WindowTest: auto dj shortcut.

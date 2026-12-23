@@ -110,7 +110,8 @@ public:
     /// Runs the studio automation and updates the decks, the clocks and the tables.
     void tick();
 
-    /// Handles a shortcut key. Gives true when it used the key.
+    /// Handles a shortcut key that no widget used. Gives true when it used the key. The program connects it to
+    /// ui::Window::set_on_key, so that the shortcuts also work when no widget has the focus.
     bool handle_key(const ui::KeyEvent& event);
 
     /// Sets the About data.
@@ -169,6 +170,10 @@ private:
     void build_deck(ui::Grid& row, DeckId deck);
     /// Updates the widgets of a deck.
     void update_deck(DeckId deck);
+    /// Shows the file dialog that adds audio files to the library.
+    void choose_library_files();
+    /// Removes the selected rows of the queue table from the queue.
+    void remove_selected_from_queue();
     /// Fills the queue table from the studio.
     void refresh_queue();
     /// Fills the library table.
