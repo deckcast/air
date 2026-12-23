@@ -56,19 +56,4 @@ std::string format_clock(s64 ms_of_day) {
     return text;
 }
 
-/// Rounds down to whole seconds.
-std::string format_duration(s64 ms) {
-    const bool negative = ms < 0;
-    const s64 s = (negative ? -ms : ms) / 1000;
-    char text[24];
-    if (s >= 3600) {
-        std::snprintf(text, sizeof text, "%s%d:%02d:%02d", negative ? "-" : "", static_cast<int>(s / 3600),
-                      static_cast<int>(s / 60 % 60), static_cast<int>(s % 60));
-    } else {
-        std::snprintf(text, sizeof text, "%s%d:%02d", negative ? "-" : "", static_cast<int>(s / 60),
-                      static_cast<int>(s % 60));
-    }
-    return text;
-}
-
 }  // namespace dc::air

@@ -19,7 +19,8 @@ The engine has no user interface, so that a later headless radio engine for Deck
 | `dc_dsp` | The fade curves of the transitions, and `PeakMeter` for the meters. |
 | `dc_library`, `dc_db` | The shared music library database: tracks, tags, cues and the play history. |
 | `dc_net` | The HTTP client for DeckCast Keep and DeckCast Backline. |
-| `dc_ui` | The window, the menus, the tables, the deck widgets and the meters. |
+| `dc_ui` | The controls: the tables, the deck widgets and the meters. |
+| `dc_app` | The program frame: the start of the program, the settings, the commands, the menus, the main window with its header, view tabs and status bar, and the question before the window closes. |
 
 ## 3 Threads
 

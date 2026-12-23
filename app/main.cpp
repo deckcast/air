@@ -89,9 +89,7 @@ protected:
         MainWindow& main = make_window(window.root(), loaded.ok() ? loaded.value() : Settings{}, file, [] {
             return std::shared_ptr<net::HttpClient>(net::make_curl_client({"DeckCast-Air/0.1", {}, 5, 64U << 20U}));
         });
-        main.set_about(about());
-        main.set_quit([this] { close(); });
-        main.set_toggle_mode([this] { toggle_mode(); });
+        attach(main);
         if (demo_) {
             main.set_media(demo_library(), demo_carts());
         } else {
@@ -138,9 +136,6 @@ protected:
         }
         return {};
     }
-
-    /// Gives the commands of the main window for the shortcuts.
-    const dc::app::CommandTable* commands() const override { return window_ ? &window_->commands() : nullptr; }
 
     /// Stops the program output.
     void stop() override {

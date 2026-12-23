@@ -14,7 +14,7 @@
 #include <deckcast/air/segment_clock.hpp>
 #include <deckcast/air/settings.hpp>
 #include <deckcast/air/studio.hpp>
-#include <deckcast/app/command.hpp>
+#include <deckcast/app/main_window.hpp>
 #include <deckcast/base/about.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -50,8 +50,7 @@ inline constexpr usize kViewCount = 4;
 /// Gives the name of a view, for example "Requests and decks".
 [[nodiscard]] std::string_view view_name(View view) noexcept;
 
-/// Runs a function on the UI thread later.
-using Post = std::function<void(std::function<void()>)>;
+using dc::app::Post;
 
 /// Makes the HTTP client for the media server and the station server. An empty function means no network.
 using ClientFactory = std::function<std::shared_ptr<net::HttpClient>()>;
@@ -60,23 +59,20 @@ using ClientFactory = std::function<std::shared_ptr<net::HttpClient>()>;
 using WallClock = std::function<std::chrono::system_clock::time_point()>;
 
 /// The main window. Call all functions on the UI thread.
-class MainWindow {
+class MainWindow final : public dc::app::MainWindow {
 public:
     /// Builds the window in the root. The studio and the resolver must exist as long as the window.
     MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver, Settings settings,
                std::filesystem::path settings_file, Post post, ClientFactory clients);
 
     /// Stops the connection checks.
-    ~MainWindow();
-
-    MainWindow(const MainWindow&) = delete;
-    MainWindow& operator=(const MainWindow&) = delete;
+    ~MainWindow() override;
 
     /// Shows a view.
     void show_view(View view);
 
     /// Gives the view on the screen.
-    [[nodiscard]] View view() const noexcept { return view_; }
+    [[nodiscard]] View view() const noexcept { return static_cast<View>(current_page()); }
 
     /// Uses the shared music library. The window reads its tracks into the studio, adds files to it, saves the
     /// song information in it and logs each play in it. The catalog must exist as long as the window. A null
@@ -110,21 +106,6 @@ public:
 
     /// Runs the studio automation and updates the decks, the clocks and the tables.
     void tick();
-
-    /// Gives the commands for the shortcuts and the tests.
-    [[nodiscard]] const dc::app::CommandTable& commands() const noexcept { return commands_; }
-
-    /// Gives the menu bar, for the tests.
-    [[nodiscard]] const dc::app::CommandMenuBar& menu_bar() const noexcept { return *menu_bar_; }
-
-    /// Sets the About data.
-    void set_about(AboutInfo about) { about_ = std::move(about); }
-
-    /// Sets the action of File › Quit.
-    void set_quit(std::function<void()> quit) { quit_ = std::move(quit); }
-
-    /// Sets the action of View › Dark or light mode.
-    void set_toggle_mode(std::function<void()> toggle) { toggle_mode_ = std::move(toggle); }
 
     /// Sets the wall clock.
     void set_wall_clock(WallClock clock) { clock_ = std::move(clock); }
@@ -161,9 +142,9 @@ private:
     /// Fills the command table.
     void add_commands();
     /// Builds the menu bar.
-    void build_menu(ui::Stack& frame);
+    void build_menu();
     /// Builds the header: the word mark, the view tabs, the clocks and the Auto DJ switch.
-    void build_header(ui::Stack& frame);
+    void build_header();
     /// Builds the Requests and decks view.
     void build_requests_decks(ui::Stack& page);
     /// Builds the Auto DJ view.
@@ -202,32 +183,22 @@ private:
     void apply_connections();
     /// The body of the connection check thread.
     void check_main();
-    /// Asks for a new layout and a repaint.
-    void relayout();
+    /// Updates the studio at each tick of the window.
+    void on_tick() override { tick(); }
 
-    ui::Root& root_;
     Studio& studio_;
     SwitchResolver& resolver_;
     Catalog* catalog_{nullptr};
     Settings settings_;
     std::filesystem::path settings_file_;
-    Post post_;
     ClientFactory clients_;
     WallClock clock_;
-    AboutInfo about_;
-    std::function<void()> quit_;
-    std::function<void()> toggle_mode_;
-    dc::app::CommandTable commands_;
-    dc::app::CommandMenuBar* menu_bar_{nullptr};
-    View view_{View::requests_decks};
     SegmentTimer segment_;
     std::vector<Track> carts_;
     s64 queue_version_{-1};
     std::string status_;
     std::string links_;
 
-    std::array<ui::ToggleButton*, kViewCount> tabs_{};
-    std::array<ui::Stack*, kViewCount> pages_{};
     ui::Label* clock_label_{nullptr};
     ui::Label* hour_label_{nullptr};
     ui::Label* segment_label_{nullptr};

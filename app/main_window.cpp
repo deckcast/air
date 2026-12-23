@@ -4,6 +4,7 @@
 #include "main_window.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text_format.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/ui/about.hpp>
 #include <deckcast/ui/file_dialog.hpp>
@@ -24,25 +25,6 @@ constexpr std::array<int, 4> kSegmentMinutes{1, 2, 3, 5};
 
 /// The time between two ticks of the window, in seconds.
 constexpr f64 kTickSeconds = 1.0 / 30.0;
-
-/// The outer column. It runs the window tick.
-class Frame final : public ui::Stack {
-public:
-    /// Makes the column. The window must live longer than the frame.
-    explicit Frame(MainWindow& window) : ui::Stack(ui::Axis::vertical, 0.0f), window_(window) {}
-
-protected:
-    /// Runs the window tick and asks for the next one.
-    bool on_tick(ui::Context& ctx) override {
-        window_.tick();
-        ctx.request_tick_at(ctx.now() + kTickSeconds);
-        ui::Stack::on_tick(ctx);
-        return true;
-    }
-
-private:
-    MainWindow& window_;
-};
 
 /// Gives a length for a table, or an empty text when the length is not known yet.
 std::string length_text(const Track& t) {
@@ -97,12 +79,11 @@ std::string_view view_name(View view) noexcept {
 /// Builds the frame and the views, and starts the connection checks when the program has a network.
 MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver, Settings settings,
                        std::filesystem::path settings_file, Post post, ClientFactory clients)
-    : root_(root),
+    : dc::app::MainWindow(root, std::move(post)),
       studio_(studio),
       resolver_(resolver),
       settings_(std::move(settings)),
       settings_file_(std::move(settings_file)),
-      post_(std::move(post)),
       clients_(std::move(clients)),
       clock_([] { return std::chrono::system_clock::now(); }) {
     studio_.set_crossfade(settings_.crossfade);
@@ -111,33 +92,28 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver,
     studio_.rotation().set_weights(settings_.weights);
     studio_.rotation().set_rules(settings_.rules);
 
-    auto& frame = root_.set_content(std::make_unique<Frame>(*this));
-    frame.set_align(ui::Align::stretch);
     add_commands();
-    build_menu(frame);
-    build_header(frame);
-
-    auto& body = frame.emplace<ui::Stack>(ui::Axis::vertical, 12.0f);
-    body.set_padding(ui::Insets{16, 4, 16, 8}).set_align(ui::Align::stretch);
-    body.set_flex(1);
+    build_menu();
+    build_header();
+    auto& pages = add_body<dc::app::PageStack>();
+    pages.set_padding(ui::Insets{16, 4, 16, 8});
     for (usize i = 0; i < kViewCount; ++i) {
-        auto& page = body.emplace<ui::Stack>(ui::Axis::vertical, 12.0f);
-        page.set_align(ui::Align::stretch);
-        page.set_flex(1);
-        pages_[i] = &page;
+        (void)pages.add_page();
     }
-    build_auto_dj(*pages_[0]);
-    build_requests_decks(*pages_[1]);
-    build_plan(*pages_[2], View::live_talk,
+    use_pages(pages);
+    build_auto_dj(pages.page(0));
+    build_requests_decks(pages.page(1));
+    build_plan(pages.page(2), View::live_talk,
                "The microphone channel with its processing, the talk-over and the profanity delay, remote guests "
                "from a browser link with a waiting room, and phone calls that you record while the music plays "
                "and then play back as if they were live. Milestone 4 of the roadmap adds this view.");
-    build_plan(*pages_[3], View::vinyl,
+    build_plan(pages.page(3), View::vinyl,
                "Two DJ decks as in DeckCast Floor: spinning album art on the platters, scrolling waveforms, pitch "
                "and the crossfader, and DJ controller hardware. The on-air deck is protected from a bump of the "
                "jog wheel. Milestone 7 of the roadmap adds this view.");
 
-    status_bar_ = &frame.emplace<ui::StatusBar>("Ready", "");
+    status_bar_ = &add_status_bar();
+    start_ticks(kTickSeconds);
     set_link_states("Off", "Off");
     show_view(View::requests_decks);
     refresh_library();
@@ -165,18 +141,12 @@ MainWindow::~MainWindow() {
 
 /// Fills the command table. The menus and the shortcuts use it.
 void MainWindow::add_commands() {
-    const auto call = [](const std::function<void()>& fn) {
-        if (fn) {
-            fn();
-        }
-    };
-    commands_
-        .add({.id = "file.add_files",
-              .label = "Add files to the library...",
-              .hot_key = "Ctrl+O",
-              .action = [this] { choose_library_files(); }})
+    add_app_commands("Quit", "DeckCast Air");
+    add_command({.id = "file.add_files",
+                 .label = "Add files to the library...",
+                 .hot_key = "Ctrl+O",
+                 .action = [this] { choose_library_files(); }})
         .add({.id = "file.add_carts", .label = "Add carts...", .action = [this] { choose_carts(); }})
-        .add({.id = "file.quit", .label = "Quit", .hot_key = "Ctrl+Q", .action = [this, call] { call(quit_); }})
         // Delete acts only in the queue table, so that a key press in a different table does not remove a queued item.
         .add({.id = "queue.remove",
               .label = "Remove from the queue",
@@ -199,10 +169,6 @@ void MainWindow::add_commands() {
                           show_song_info(rows.front());
                       }
                   }})
-        .add({.id = "view.mode",
-              .label = "Dark or light mode",
-              .hot_key = "Ctrl+Shift+D",
-              .action = [this, call] { call(toggle_mode_); }})
         .add({.id = "studio.start_next",
               .label = "Start next",
               .hot_key = "Ctrl+N",
@@ -212,27 +178,24 @@ void MainWindow::add_commands() {
               .hot_key = "Ctrl+D",
               .action = [this] { studio_.set_auto(!studio_.auto_dj()); }})
         .add({.id = "segment.stop", .label = "Stop the segment", .action = [this] { segment_.stop(); }})
-        .add({.id = "tools.connections", .label = "Connections...", .action = [this] { show_connections(); }})
-        .add({.id = "help.about", .label = "About DeckCast Air", .action = [this] {
-                  ui::show_about(root_.context(), about_);
-              }});
+        .add({.id = "tools.connections", .label = "Connections...", .action = [this] { show_connections(); }});
     for (usize i = 0; i < kViewCount; ++i) {
         const std::string number = std::to_string(i + 1);
-        commands_.add({.id = "view." + number,
-                       .label = std::string(view_name(kViews[i])),
-                       .hot_key = "Ctrl+" + number,
-                       .action = [this, v = kViews[i]] { show_view(v); }});
+        add_command({.id = "view." + number,
+                     .label = std::string(view_name(kViews[i])),
+                     .hot_key = "Ctrl+" + number,
+                     .action = [this, v = kViews[i]] { show_view(v); }});
     }
     for (const int minutes : kSegmentMinutes) {
-        commands_.add({.id = "segment." + std::to_string(minutes),
-                       .label = std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),
-                       .action = [this, minutes] { start_segment(minutes); }});
+        add_command({.id = "segment." + std::to_string(minutes),
+                     .label = std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),
+                     .action = [this, minutes] { start_segment(minutes); }});
     }
     const auto add_transition = [this](const char* id, const char* label, CrossfadeMode mode) {
-        commands_.add({.id = id,
-                       .label = label,
-                       .action = [this, mode] { set_mode(mode); },
-                       .checked = [this, mode] { return settings_.crossfade.mode == mode; }});
+        add_command({.id = id,
+                     .label = label,
+                     .action = [this, mode] { set_mode(mode); },
+                     .checked = [this, mode] { return settings_.crossfade.mode == mode; }});
     };
     add_transition("transition.cut", "Transition: Cut", CrossfadeMode::cut);
     add_transition("transition.linear", "Transition: Linear", CrossfadeMode::linear);
@@ -240,35 +203,34 @@ void MainWindow::add_commands() {
 }
 
 /// Builds the menu bar from the command table.
-void MainWindow::build_menu(ui::Stack& frame) {
+void MainWindow::build_menu() {
     std::vector<dc::app::CommandMenuItem> views;
     for (usize i = 0; i < kViewCount; ++i) {
         views.emplace_back("view." + std::to_string(i + 1));
     }
     views.emplace_back("-");
-    views.emplace_back("view.mode");
+    views.emplace_back("app.mode");
     std::vector<dc::app::CommandMenuItem> segments;
     for (const int minutes : kSegmentMinutes) {
         segments.emplace_back("segment." + std::to_string(minutes));
     }
-    menu_bar_ = &frame.emplace<dc::app::CommandMenuBar>(
-        commands_, std::vector<dc::app::CommandMenu>{
-                       {"File", {"file.add_files", "file.add_carts", "-", "file.quit"}},
-                       {"Edit", {"queue.remove", "queue.clear", "-", "library.song_info"}},
-                       {"View", std::move(views)},
-                       {"Studio",
-                        {"studio.start_next",
-                         "studio.auto_dj",
-                         "-",
-                         {"Start a segment", std::move(segments)},
-                         "segment.stop",
-                         "-",
-                         "transition.cut",
-                         "transition.linear",
-                         "transition.smooth"}},
-                       {"Tools", {"tools.connections"}},
-                       {"Help", {"help.about"}},
-                   });
+    add_menus({
+        {"File", {"file.add_files", "file.add_carts", "-", "app.exit"}},
+        {"Edit", {"queue.remove", "queue.clear", "-", "library.song_info"}},
+        {"View", std::move(views)},
+        {"Studio",
+         {"studio.start_next",
+          "studio.auto_dj",
+          "-",
+          {"Start a segment", std::move(segments)},
+          "segment.stop",
+          "-",
+          "transition.cut",
+          "transition.linear",
+          "transition.smooth"}},
+        {"Tools", {"tools.connections"}},
+        {"Help", {"app.about"}},
+    });
 }
 
 /// Shows the file dialog that adds carts.
@@ -290,18 +252,15 @@ void MainWindow::choose_carts() {
 }
 
 /// Makes the header row.
-void MainWindow::build_header(ui::Stack& frame) {
-    auto& header = frame.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
-    header.set_padding(ui::Insets{16, 10, 16, 6}).set_align(ui::Align::center);
+void MainWindow::build_header() {
+    auto& header = add_header();
     header.emplace<ui::WordMark>("DeckCast Air", 24.0f);
     header.emplace<ui::Spacer>(0.0f).set_fixed_size({12, 0});
+    std::vector<std::string> tabs;
     for (usize i = 0; i < kViewCount; ++i) {
-        const View v = kViews[i];
-        auto& tab = header.emplace<ui::ToggleButton>(std::string(view_name(v)));
-        tab.set_tooltip("Ctrl+" + std::to_string(i + 1));
-        tab.on_change([this, v](bool) { show_view(v); });
-        tabs_[i] = &tab;
+        tabs.push_back("view." + std::to_string(i + 1));
     }
+    use_navigation(header.emplace<dc::app::PageTabs>(commands(), tabs));
     header.emplace<ui::Spacer>();
     segment_label_ = &header.emplace<ui::Label>("No segment", ui::TextRole::value, ui::TextAlign::right);
     segment_label_->set_fixed_size({150, 0});
@@ -590,21 +549,13 @@ void MainWindow::set_gap_killer(const GapSettings& gaps) {
 
 /// Makes a page with the name of the view and its plan.
 void MainWindow::build_plan(ui::Stack& page, View view, const char* plan) {
-    page.emplace<ui::Label>(std::string(view_name(view)), ui::TextRole::heading);
-    auto& text = page.emplace<ui::Label>(plan, ui::TextRole::body);
-    text.set_wrap(true);
-    page.emplace<ui::Label>("This view is not ready. See docs/roadmap.md for the plan.", ui::TextRole::caption);
-    page.emplace<ui::Spacer>();
+    dc::app::fill_plan_page(page, std::string(view_name(view)), plan,
+                            "This view is not ready. See docs/roadmap.md for the plan.");
 }
 
 /// Shows the page of the view, and lights its tab.
 void MainWindow::show_view(View view) {
-    view_ = view;
-    for (usize i = 0; i < kViewCount; ++i) {
-        pages_[i]->set_visible(kViews[i] == view);
-        tabs_[i]->set_on(kViews[i] == view);
-    }
-    relayout();
+    show_page(static_cast<usize>(view));
 }
 
 /// Reads the tracks of the catalog into the studio. A catalog with no tracks keeps the library of the studio.
@@ -1064,12 +1015,6 @@ void MainWindow::remove_selected_from_queue() {
         studio_.queue().remove(k);
     }
     refresh_queue();
-}
-
-/// Asks the root for a new layout and a repaint.
-void MainWindow::relayout() {
-    root_.context().invalidate_layout();
-    root_.context().invalidate();
 }
 
 }  // namespace dc::air::app
