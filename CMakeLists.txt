@@ -31,7 +31,7 @@ set(DC_BUILD_UI ${AIR_BUILD_APP})
 # dc_db and dc_tags).
 set(DC_LIBRARIES "audio;dsp;media;net;library")
 if(AIR_BUILD_APP)
-  list(APPEND DC_LIBRARIES ui)
+  list(APPEND DC_LIBRARIES ui app)
 endif()
 # The decks read audio files through dc_media (FFmpeg). dc_net (libcurl) connects to the media
 # server (DeckCast Keep) and, later, to the station server (DeckCast Backline).

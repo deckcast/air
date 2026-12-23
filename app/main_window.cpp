@@ -19,6 +19,9 @@ namespace {
 /// The views in the order of the tabs.
 constexpr std::array<View, kViewCount> kViews{View::auto_dj, View::requests_decks, View::live_talk, View::vinyl};
 
+/// The lengths in the menu Start a segment, in minutes.
+constexpr std::array<int, 4> kSegmentMinutes{1, 2, 3, 5};
+
 /// The time between two ticks of the window, in seconds.
 constexpr f64 kTickSeconds = 1.0 / 30.0;
 
@@ -40,11 +43,6 @@ protected:
 private:
     MainWindow& window_;
 };
-
-/// Gives a menu item that calls an action.
-ui::MenuItem command(std::string text, std::function<void()> action, std::string shortcut = {}) {
-    return ui::MenuItem(std::move(text), std::move(action), std::move(shortcut));
-}
 
 /// Gives a length for a table, or an empty text when the length is not known yet.
 std::string length_text(const Track& t) {
@@ -115,6 +113,7 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver,
 
     auto& frame = root_.set_content(std::make_unique<Frame>(*this));
     frame.set_align(ui::Align::stretch);
+    add_commands();
     build_menu(frame);
     build_header(frame);
 
@@ -164,89 +163,130 @@ MainWindow::~MainWindow() {
     }
 }
 
-/// Makes the File, Edit, View, Studio, Tools and Help menus.
-void MainWindow::build_menu(ui::Stack& frame) {
-    std::vector<ui::MenuTitle> menus;
-    menus.emplace_back("File", std::vector<ui::MenuItem>{
-                                   command(
-                                       "Add files to the library...", [this] { choose_library_files(); }, "Ctrl+O"),
-                                   command("Add carts...",
-                                           [this] {
-                                               ui::FileDialogOptions o;
-                                               o.title = "Add carts";
-                                               o.multiple = true;
-                                               ui::show_file_dialog(root_.context(), o, [this](ui::FileDialogResult r) {
-                                                   if (r.status != ui::FileDialogStatus::chosen) {
-                                                       return;
-                                                   }
-                                                   for (const auto& f : audio_files(r.paths)) {
-                                                       Track t = track_from_file(f);
-                                                       t.kind = TrackKind::jingle;
-                                                       carts_.push_back(std::move(t));
-                                                   }
-                                                   set_media(studio_.library(), carts_);
-                                               });
-                                           }),
-                                   ui::MenuItem::separator(),
-                                   command(
-                                       "Quit",
-                                       [this] {
-                                           if (quit_) {
-                                               quit_();
-                                           }
-                                       },
-                                       "Ctrl+Q"),
-                               });
-    menus.emplace_back("Edit", std::vector<ui::MenuItem>{
-                                   command(
-                                       "Remove from the queue", [this] { remove_selected_from_queue(); }, "Delete"),
-                                   command("Clear the queue",
-                                           [this] {
-                                               studio_.queue().clear();
-                                               refresh_queue();
-                                           }),
-                                   ui::MenuItem::separator(),
-                                   command(
-                                       "Song information...",
-                                       [this] {
-                                           const auto rows = library_table_->selected_rows();
-                                           if (!rows.empty()) {
-                                               show_song_info(rows.front());
-                                           }
-                                       },
-                                       "Ctrl+I"),
-                               });
-    std::vector<ui::MenuItem> view;
+/// Fills the command table. The menus and the shortcuts use it.
+void MainWindow::add_commands() {
+    const auto call = [](const std::function<void()>& fn) {
+        if (fn) {
+            fn();
+        }
+    };
+    commands_
+        .add({.id = "file.add_files",
+              .label = "Add files to the library...",
+              .hot_key = "Ctrl+O",
+              .action = [this] { choose_library_files(); }})
+        .add({.id = "file.add_carts", .label = "Add carts...", .action = [this] { choose_carts(); }})
+        .add({.id = "file.quit", .label = "Quit", .hot_key = "Ctrl+Q", .action = [this, call] { call(quit_); }})
+        // Delete acts only in the queue table, so that a key press in a different table does not remove a queued item.
+        .add({.id = "queue.remove",
+              .label = "Remove from the queue",
+              .hot_key = "Delete",
+              .action = [this] { remove_selected_from_queue(); },
+              .hot_key_if = [this] { return root_.focused() == queue_table_; }})
+        .add({.id = "queue.clear",
+              .label = "Clear the queue",
+              .action =
+                  [this] {
+                      studio_.queue().clear();
+                      refresh_queue();
+                  }})
+        .add({.id = "library.song_info",
+              .label = "Song information...",
+              .hot_key = "Ctrl+I",
+              .action =
+                  [this] {
+                      if (const auto rows = library_table_->selected_rows(); !rows.empty()) {
+                          show_song_info(rows.front());
+                      }
+                  }})
+        .add({.id = "view.mode",
+              .label = "Dark or light mode",
+              .hot_key = "Ctrl+Shift+D",
+              .action = [this, call] { call(toggle_mode_); }})
+        .add({.id = "studio.start_next",
+              .label = "Start next",
+              .hot_key = "Ctrl+N",
+              .action = [this] { report(studio_.start_next()); }})
+        .add({.id = "studio.auto_dj",
+              .label = "Auto DJ on or off",
+              .hot_key = "Ctrl+D",
+              .action = [this] { studio_.set_auto(!studio_.auto_dj()); }})
+        .add({.id = "segment.stop", .label = "Stop the segment", .action = [this] { segment_.stop(); }})
+        .add({.id = "tools.connections", .label = "Connections...", .action = [this] { show_connections(); }})
+        .add({.id = "help.about", .label = "About DeckCast Air", .action = [this] {
+                  ui::show_about(root_.context(), about_);
+              }});
     for (usize i = 0; i < kViewCount; ++i) {
-        const View v = kViews[i];
-        view.push_back(
-            command(std::string(view_name(v)), [this, v] { show_view(v); }, "Ctrl+" + std::to_string(i + 1)));
+        const std::string number = std::to_string(i + 1);
+        commands_.add({.id = "view." + number,
+                       .label = std::string(view_name(kViews[i])),
+                       .hot_key = "Ctrl+" + number,
+                       .action = [this, v = kViews[i]] { show_view(v); }});
     }
-    menus.emplace_back("View", std::move(view));
-    menus.emplace_back("Studio",
-                       std::vector<ui::MenuItem>{
-                           command(
-                               "Start next", [this] { report(studio_.start_next()); }, "Ctrl+N"),
-                           command(
-                               "Auto DJ on or off", [this] { studio_.set_auto(!studio_.auto_dj()); }, "Ctrl+D"),
-                           ui::MenuItem::separator(),
-                           ui::MenuItem("Start a segment",
-                                        std::vector<ui::MenuItem>{
-                                            command("1 minute", [this] { start_segment(1); }),
-                                            command("2 minutes", [this] { start_segment(2); }),
-                                            command("3 minutes", [this] { start_segment(3); }),
-                                            command("5 minutes", [this] { start_segment(5); }),
-                                        }),
-                           command("Stop the segment", [this] { segment_.stop(); }),
-                           ui::MenuItem::separator(),
-                           command("Transition: Cut", [this] { set_mode(CrossfadeMode::cut); }),
-                           command("Transition: Linear", [this] { set_mode(CrossfadeMode::linear); }),
-                           command("Transition: Smooth", [this] { set_mode(CrossfadeMode::smooth); }),
-                       });
-    menus.emplace_back("Tools", std::vector<ui::MenuItem>{command("Connections...", [this] { show_connections(); })});
-    menus.emplace_back("Help", std::vector<ui::MenuItem>{
-                                   command("About DeckCast Air", [this] { ui::show_about(root_.context(), about_); })});
-    frame.emplace<ui::MenuBar>(std::move(menus));
+    for (const int minutes : kSegmentMinutes) {
+        commands_.add({.id = "segment." + std::to_string(minutes),
+                       .label = std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),
+                       .action = [this, minutes] { start_segment(minutes); }});
+    }
+    const auto add_transition = [this](const char* id, const char* label, CrossfadeMode mode) {
+        commands_.add({.id = id,
+                       .label = label,
+                       .action = [this, mode] { set_mode(mode); },
+                       .checked = [this, mode] { return settings_.crossfade.mode == mode; }});
+    };
+    add_transition("transition.cut", "Transition: Cut", CrossfadeMode::cut);
+    add_transition("transition.linear", "Transition: Linear", CrossfadeMode::linear);
+    add_transition("transition.smooth", "Transition: Smooth", CrossfadeMode::smooth);
+}
+
+/// Builds the menu bar from the command table.
+void MainWindow::build_menu(ui::Stack& frame) {
+    std::vector<dc::app::CommandMenuItem> views;
+    for (usize i = 0; i < kViewCount; ++i) {
+        views.emplace_back("view." + std::to_string(i + 1));
+    }
+    views.emplace_back("-");
+    views.emplace_back("view.mode");
+    std::vector<dc::app::CommandMenuItem> segments;
+    for (const int minutes : kSegmentMinutes) {
+        segments.emplace_back("segment." + std::to_string(minutes));
+    }
+    menu_bar_ = &frame.emplace<dc::app::CommandMenuBar>(
+        commands_, std::vector<dc::app::CommandMenu>{
+                       {"File", {"file.add_files", "file.add_carts", "-", "file.quit"}},
+                       {"Edit", {"queue.remove", "queue.clear", "-", "library.song_info"}},
+                       {"View", std::move(views)},
+                       {"Studio",
+                        {"studio.start_next",
+                         "studio.auto_dj",
+                         "-",
+                         {"Start a segment", std::move(segments)},
+                         "segment.stop",
+                         "-",
+                         "transition.cut",
+                         "transition.linear",
+                         "transition.smooth"}},
+                       {"Tools", {"tools.connections"}},
+                       {"Help", {"help.about"}},
+                   });
+}
+
+/// Shows the file dialog that adds carts.
+void MainWindow::choose_carts() {
+    ui::FileDialogOptions o;
+    o.title = "Add carts";
+    o.multiple = true;
+    ui::show_file_dialog(root_.context(), o, [this](ui::FileDialogResult r) {
+        if (r.status != ui::FileDialogStatus::chosen) {
+            return;
+        }
+        for (const auto& f : audio_files(r.paths)) {
+            Track t = track_from_file(f);
+            t.kind = TrackKind::jingle;
+            carts_.push_back(std::move(t));
+        }
+        set_media(studio_.library(), carts_);
+    });
 }
 
 /// Makes the header row.
@@ -1024,43 +1064,6 @@ void MainWindow::remove_selected_from_queue() {
         studio_.queue().remove(k);
     }
     refresh_queue();
-}
-
-/// Uses the shortcuts of the menus. The keys are the same on all systems: the backend maps Command on macOS
-/// to Control.
-bool MainWindow::handle_key(const ui::KeyEvent& event) {
-    // An open menu or dialog keeps the keys, so that a shortcut does not act behind it.
-    if (event.type != ui::KeyType::down || root_.popup_count() > 0) {
-        return false;
-    }
-    // Delete acts only in the queue table, so that a key press in a different table does not remove a queued item.
-    if (event.key == ui::Key::del && event.modifiers == ui::mod_none && root_.focused() == queue_table_) {
-        remove_selected_from_queue();
-        return true;
-    }
-    if ((event.modifiers & ui::mod_control) == 0) {
-        return false;
-    }
-    switch (event.character) {
-        case 'o': choose_library_files(); return true;
-        case '1': show_view(View::auto_dj); return true;
-        case '2': show_view(View::requests_decks); return true;
-        case '3': show_view(View::live_talk); return true;
-        case '4': show_view(View::vinyl); return true;
-        case 'n': report(studio_.start_next()); return true;
-        case 'i':
-            if (const auto rows = library_table_->selected_rows(); !rows.empty()) {
-                show_song_info(rows.front());
-            }
-            return true;
-        case 'd': studio_.set_auto(!studio_.auto_dj()); return true;
-        case 'q':
-            if (quit_) {
-                quit_();
-            }
-            return true;
-        default: return false;
-    }
 }
 
 /// Asks the root for a new layout and a repaint.
