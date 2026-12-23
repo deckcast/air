@@ -36,14 +36,14 @@ struct WindowTest : ::testing::Test {
         ui::KeyEvent e;
         e.modifiers = ui::mod_control;
         e.character = c;
-        return window.handle_key(e);
+        return window.commands().handle_key(root, e);
     }
 
     /// Sends the Delete key to the window.
     bool del() {
         ui::KeyEvent e;
         e.key = ui::Key::del;
-        return window.handle_key(e);
+        return window.commands().handle_key(root, e);
     }
 
     /// Finds the table that shows a model, or gives nullptr.
@@ -66,6 +66,27 @@ TEST_F(WindowTest, StartsOnRequestsAndDecks) {
     paint();
 }
 
+/// Checks WindowTest: all commands are valid, and each command is in a menu.
+TEST_F(WindowTest, CommandsAreInTheMenus) {
+    const auto& problems = window.commands().problems();
+    EXPECT_TRUE(problems.empty()) << problems.front();
+    usize items = 0;
+    for (const auto& menu : window.menu_bar().menus()) {
+        for (const auto& item : menu.items) {
+            items += item.action ? 1U : 0U;
+            items += item.submenu.size();
+        }
+    }
+    EXPECT_EQ(items, window.commands().commands().size());
+}
+
+/// Checks WindowTest: the menu shows a check mark at the present transition.
+TEST_F(WindowTest, MenuShowsTheTransition) {
+    EXPECT_TRUE(window.commands().run("transition.cut"));
+    EXPECT_TRUE(window.commands().checked("transition.cut"));
+    EXPECT_FALSE(window.commands().checked("transition.smooth"));
+}
+
 /// Checks WindowTest: shortcuts switch views.
 TEST_F(WindowTest, ShortcutsSwitchViews) {
     EXPECT_TRUE(ctrl('1'));
@@ -78,7 +99,7 @@ TEST_F(WindowTest, ShortcutsSwitchViews) {
     EXPECT_FALSE(ctrl('x'));
     ui::KeyEvent plain;
     plain.character = '1';
-    EXPECT_FALSE(window.handle_key(plain));
+    EXPECT_FALSE(window.commands().handle_key(root, plain));
 }
 
 /// Checks WindowTest: Ctrl+O opens the file dialog, and no shortcut acts behind the dialog.

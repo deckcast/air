@@ -33,8 +33,8 @@ On macOS, use Command in place of Ctrl. The core toolkit does not give the funct
 | --- | --- |
 | File | Add files to the library (Ctrl+O), Add carts, Quit (Ctrl+Q) |
 | Edit | Remove from the queue (Delete), Clear the queue, Song information (Ctrl+I) |
-| View | The four views (Ctrl+1 to Ctrl+4) |
-| Studio | Start next (Ctrl+N), Auto DJ on or off (Ctrl+D), Start a segment, Stop the segment, the three transitions |
+| View | The four views (Ctrl+1 to Ctrl+4), Dark or light mode (Ctrl+Shift+D) |
+| Studio | Start next (Ctrl+N), Auto DJ on or off (Ctrl+D), Start a segment, Stop the segment, the three transitions. A check mark shows the present transition |
 | Tools | Connections |
 | Help | About DeckCast Air |
 
@@ -74,13 +74,16 @@ The Auto DJ view has the transition editor: the mode (cut, linear or smooth), th
 | Option | Effect |
 | --- | --- |
 | `--demo` | Use a demo library of tones and demo carts, and not the shared music library. |
-| `--dark` | Use the dark theme. |
+| `--dark`, `--light` | Use this theme for this run. |
 | `--screenshot FILE` | Draw the window with the demo library into a PNG file, and stop. |
 | `--view N` | With `--screenshot`: show view N (1 to 4). |
 | `--song-info` | With `--screenshot`: show the song information editor. |
 | `--version` | Write the version, the licence and the components, and stop. |
+| `--licenses` | Write the licence texts and the notices, and stop. |
 
 ## 6 Settings file
+
+`air/frame.json` in the user settings folder keeps the dark or light mode. All other settings are in `air/settings.json`.
 
 The file is `air/settings.json` in the user settings folder. It has these groups:
 

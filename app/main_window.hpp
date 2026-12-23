@@ -14,6 +14,7 @@
 #include <deckcast/air/segment_clock.hpp>
 #include <deckcast/air/settings.hpp>
 #include <deckcast/air/studio.hpp>
+#include <deckcast/app/command.hpp>
 #include <deckcast/base/about.hpp>
 #include <deckcast/ui/ui.hpp>
 
@@ -110,15 +111,20 @@ public:
     /// Runs the studio automation and updates the decks, the clocks and the tables.
     void tick();
 
-    /// Handles a shortcut key that no widget used. Gives true when it used the key. The program connects it to
-    /// ui::Window::set_on_key, so that the shortcuts also work when no widget has the focus.
-    bool handle_key(const ui::KeyEvent& event);
+    /// Gives the commands for the shortcuts and the tests.
+    [[nodiscard]] const dc::app::CommandTable& commands() const noexcept { return commands_; }
+
+    /// Gives the menu bar, for the tests.
+    [[nodiscard]] const dc::app::CommandMenuBar& menu_bar() const noexcept { return *menu_bar_; }
 
     /// Sets the About data.
     void set_about(AboutInfo about) { about_ = std::move(about); }
 
     /// Sets the action of File › Quit.
     void set_quit(std::function<void()> quit) { quit_ = std::move(quit); }
+
+    /// Sets the action of View › Dark or light mode.
+    void set_toggle_mode(std::function<void()> toggle) { toggle_mode_ = std::move(toggle); }
 
     /// Sets the wall clock.
     void set_wall_clock(WallClock clock) { clock_ = std::move(clock); }
@@ -152,6 +158,8 @@ private:
         ui::LevelMeter* meter{nullptr};
     };
 
+    /// Fills the command table.
+    void add_commands();
     /// Builds the menu bar.
     void build_menu(ui::Stack& frame);
     /// Builds the header: the word mark, the view tabs, the clocks and the Auto DJ switch.
@@ -172,6 +180,8 @@ private:
     void update_deck(DeckId deck);
     /// Shows the file dialog that adds audio files to the library.
     void choose_library_files();
+    /// Shows the file dialog that adds carts.
+    void choose_carts();
     /// Removes the selected rows of the queue table from the queue.
     void remove_selected_from_queue();
     /// Fills the queue table from the studio.
@@ -206,6 +216,9 @@ private:
     WallClock clock_;
     AboutInfo about_;
     std::function<void()> quit_;
+    std::function<void()> toggle_mode_;
+    dc::app::CommandTable commands_;
+    dc::app::CommandMenuBar* menu_bar_{nullptr};
     View view_{View::requests_decks};
     SegmentTimer segment_;
     std::vector<Track> carts_;

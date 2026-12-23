@@ -3,7 +3,7 @@
 
 add_library(air_app STATIC main_window.cpp media.cpp)
 target_include_directories(air_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(air_app PUBLIC deckcast::air_engine deckcast::air_catalog deckcast::ui deckcast::net)
+target_link_libraries(air_app PUBLIC deckcast::air_engine deckcast::air_catalog deckcast::app deckcast::ui deckcast::net)
 dc_set_warnings(air_app)
 
 add_executable(deckcast-air WIN32 main.cpp)
