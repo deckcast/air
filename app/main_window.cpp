@@ -22,7 +22,7 @@ constexpr std::array<View, kViewCount> kViews{View::auto_dj, View::requests_deck
 /// The time between two ticks of the window, in seconds.
 constexpr f64 kTickSeconds = 1.0 / 30.0;
 
-/// The outer column. It runs the window tick and gives the keys that no widget used to the window.
+/// The outer column. It runs the window tick.
 class Frame final : public ui::Stack {
 public:
     /// Makes the column. The window must live longer than the frame.
@@ -36,9 +36,6 @@ protected:
         ui::Stack::on_tick(ctx);
         return true;
     }
-
-    /// Gives the key to the window.
-    bool on_key(ui::Context& /*ctx*/, const ui::KeyEvent& event) override { return window_.handle_key(event); }
 
 private:
     MainWindow& window_;
@@ -172,21 +169,7 @@ void MainWindow::build_menu(ui::Stack& frame) {
     std::vector<ui::MenuTitle> menus;
     menus.emplace_back("File", std::vector<ui::MenuItem>{
                                    command(
-                                       "Add files to the library...",
-                                       [this] {
-                                           ui::FileDialogOptions o;
-                                           o.title = "Add to the library";
-                                           o.multiple = true;
-                                           o.filters = {{"Audio",
-                                                         {"*.mp3", "*.flac", "*.wav", "*.ogg", "*.opus", "*.m4a",
-                                                          "*.aac", "*.aif", "*.aiff"}}};
-                                           ui::show_file_dialog(root_.context(), o, [this](ui::FileDialogResult r) {
-                                               if (r.status == ui::FileDialogStatus::chosen) {
-                                                   add_to_library(r.paths);
-                                               }
-                                           });
-                                       },
-                                       "Ctrl+O"),
+                                       "Add files to the library...", [this] { choose_library_files(); }, "Ctrl+O"),
                                    command("Add carts...",
                                            [this] {
                                                ui::FileDialogOptions o;
@@ -216,22 +199,7 @@ void MainWindow::build_menu(ui::Stack& frame) {
                                });
     menus.emplace_back("Edit", std::vector<ui::MenuItem>{
                                    command(
-                                       "Remove from the queue",
-                                       [this] {
-                                           const auto rows = queue_table_->selected_rows();
-                                           const auto& items = studio_.queue().items();
-                                           std::vector<u64> keys;
-                                           for (const usize r : rows) {
-                                               if (r < items.size()) {
-                                                   keys.push_back(items[r].key);
-                                               }
-                                           }
-                                           for (const u64 k : keys) {
-                                               studio_.queue().remove(k);
-                                           }
-                                           refresh_queue();
-                                       },
-                                       "Delete"),
+                                       "Remove from the queue", [this] { remove_selected_from_queue(); }, "Delete"),
                                    command("Clear the queue",
                                            [this] {
                                                studio_.queue().clear();
@@ -455,16 +423,7 @@ void MainWindow::build_requests_decks(ui::Stack& page) {
         }
     });
     lbuttons.emplace<ui::Spacer>();
-    lbuttons.emplace<ui::Button>("Add files...").on_click([this] {
-        ui::FileDialogOptions o;
-        o.title = "Add to the library";
-        o.multiple = true;
-        ui::show_file_dialog(root_.context(), o, [this](ui::FileDialogResult r) {
-            if (r.status == ui::FileDialogStatus::chosen) {
-                add_to_library(r.paths);
-            }
-        });
-    });
+    lbuttons.emplace<ui::Button>("Add files...").on_click([this] { choose_library_files(); });
 }
 
 /// Makes the Auto DJ view: the switch, the transition, the category weights and the separation rules.
@@ -1038,13 +997,52 @@ void MainWindow::check_main() {
     }
 }
 
+/// Shows the file dialog that adds audio files to the library.
+void MainWindow::choose_library_files() {
+    ui::FileDialogOptions o;
+    o.title = "Add to the library";
+    o.multiple = true;
+    o.filters = {{"Audio", {"*.mp3", "*.flac", "*.wav", "*.ogg", "*.opus", "*.m4a", "*.aac", "*.aif", "*.aiff"}}};
+    ui::show_file_dialog(root_.context(), o, [this](ui::FileDialogResult r) {
+        if (r.status == ui::FileDialogStatus::chosen) {
+            add_to_library(r.paths);
+        }
+    });
+}
+
+/// Removes the selected rows of the queue table from the queue.
+void MainWindow::remove_selected_from_queue() {
+    // Get all keys first, because each removal moves the rows below it.
+    const auto& items = studio_.queue().items();
+    std::vector<u64> keys;
+    for (const usize r : queue_table_->selected_rows()) {
+        if (r < items.size()) {
+            keys.push_back(items[r].key);
+        }
+    }
+    for (const u64 k : keys) {
+        studio_.queue().remove(k);
+    }
+    refresh_queue();
+}
+
 /// Uses the shortcuts of the menus. The keys are the same on all systems: the backend maps Command on macOS
 /// to Control.
 bool MainWindow::handle_key(const ui::KeyEvent& event) {
-    if (event.type != ui::KeyType::down || (event.modifiers & ui::mod_control) == 0) {
+    // An open menu or dialog keeps the keys, so that a shortcut does not act behind it.
+    if (event.type != ui::KeyType::down || root_.popup_count() > 0) {
+        return false;
+    }
+    // Delete acts only in the queue table, so that a key press in a different table does not remove a queued item.
+    if (event.key == ui::Key::del && event.modifiers == ui::mod_none && root_.focused() == queue_table_) {
+        remove_selected_from_queue();
+        return true;
+    }
+    if ((event.modifiers & ui::mod_control) == 0) {
         return false;
     }
     switch (event.character) {
+        case 'o': choose_library_files(); return true;
         case '1': show_view(View::auto_dj); return true;
         case '2': show_view(View::requests_decks); return true;
         case '3': show_view(View::live_talk); return true;

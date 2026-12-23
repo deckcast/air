@@ -32,11 +32,13 @@ On macOS, use Command in place of Ctrl. The core toolkit does not give the funct
 | Menu | Commands |
 | --- | --- |
 | File | Add files to the library (Ctrl+O), Add carts, Quit (Ctrl+Q) |
-| Edit | Remove from the queue, Clear the queue, Song information (Ctrl+I) |
+| Edit | Remove from the queue (Delete), Clear the queue, Song information (Ctrl+I) |
 | View | The four views (Ctrl+1 to Ctrl+4) |
 | Studio | Start next (Ctrl+N), Auto DJ on or off (Ctrl+D), Start a segment, Stop the segment, the three transitions |
 | Tools | Connections |
 | Help | About DeckCast Air |
+
+The Delete key removes the selected items only when the queue table has the focus. A shortcut does nothing while a menu or a dialog is open.
 
 ## 4 Library
 

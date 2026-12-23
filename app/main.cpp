@@ -189,6 +189,7 @@ int main(int argc, char** argv) {
         [&application](std::function<void()> fn) { application->post(std::move(fn)); }, clients);
     main_window.set_about(dc::air::about_info());
     main_window.set_quit([&application] { application->quit(); });
+    window.set_on_key([&main_window](const ui::KeyEvent& event) { (void)main_window.handle_key(event); });
     if (a.demo) {
         main_window.set_media(app::demo_library(), app::demo_carts());
     } else {
