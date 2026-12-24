@@ -3,6 +3,8 @@
 
 #include "main_window.hpp"
 
+#include "connections_page.hpp"
+
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/text_format.hpp>
 #include <deckcast/net/http.hpp>
@@ -178,7 +180,9 @@ void MainWindow::add_commands() {
               .hot_key = "Ctrl+D",
               .action = [this] { studio_.set_auto(!studio_.auto_dj()); }})
         .add({.id = "segment.stop", .label = "Stop the segment", .action = [this] { segment_.stop(); }})
-        .add({.id = "tools.connections", .label = "Connections...", .action = [this] { show_connections(); }});
+        .add({.id = "tools.connections", .label = "Connections...", .action = [this] {
+                  (void)show_settings(ConnectionsPage::kName);
+              }});
     for (usize i = 0; i < kViewCount; ++i) {
         const std::string number = std::to_string(i + 1);
         add_command({.id = "view." + number,
@@ -215,7 +219,7 @@ void MainWindow::build_menu() {
         segments.emplace_back("segment." + std::to_string(minutes));
     }
     add_menus({
-        {"File", {"file.add_files", "file.add_carts", "-", "app.exit"}},
+        {"File", {"file.add_files", "file.add_carts", "-", "app.settings", "-", "app.exit"}},
         {"Edit", {"queue.remove", "queue.clear", "-", "library.song_info"}},
         {"View", std::move(views)},
         {"Studio",
@@ -254,7 +258,8 @@ void MainWindow::choose_carts() {
 /// Makes the header row.
 void MainWindow::build_header() {
     auto& header = add_header();
-    header.emplace<ui::WordMark>("DeckCast Air", 24.0f);
+    header_ = &header;
+    word_mark_ = &header.emplace<ui::WordMark>("DeckCast Air", 24.0f);
     header.emplace<ui::Spacer>(0.0f).set_fixed_size({12, 0});
     std::vector<std::string> tabs;
     for (usize i = 0; i < kViewCount; ++i) {
@@ -273,6 +278,26 @@ void MainWindow::build_header() {
     auto_button_->on_change([this](bool on) { studio_.set_auto(on); });
     on_air_label_ = &header.emplace<ui::Label>("OFF AIR", ui::TextRole::heading, ui::TextAlign::center);
     on_air_label_->set_fixed_size({80, 0});
+}
+
+/// Hides the least important parts first, until the others fit. ON AIR, the clock and the tabs always stay.
+void MainWindow::fit_header() {
+    const ui::Size size = root_.size();
+    if (size.width == fitted_width_) {
+        return;
+    }
+    fitted_width_ = size.width;
+    const std::array<ui::Widget*, 3> optional{hour_label_, word_mark_, segment_label_};
+    for (ui::Widget* w : optional) {
+        w->set_visible(true);
+    }
+    for (ui::Widget* w : optional) {
+        if (header_->measure(root_.context(), size).width <= size.width) {
+            break;
+        }
+        w->set_visible(false);
+    }
+    relayout();
 }
 
 /// Makes the panel of one deck.
@@ -635,61 +660,44 @@ void MainWindow::show_song_info(usize index) {
         ui::TextField* cue_out;
     };
     auto fields = std::make_shared<Fields>();
-    auto dialog = std::make_unique<ui::Dialog>("Song information", 520.0f);
-    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
-    body.set_padding(ui::Insets::all(12)).set_align(ui::Align::stretch);
-    const auto field = [&body](const char* name, std::string value, const char* hint) {
-        auto& row = body.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
-        row.set_align(ui::Align::center);
-        row.emplace<ui::Label>(name, ui::TextRole::caption).set_fixed_size({96, 0});
-        auto& f = row.emplace<ui::TextField>(std::move(value), hint);
-        f.set_flex(1);
-        return &f;
-    };
-    fields->title = field("Title", track.title, "Title");
-    fields->artist = field("Artist", track.artist, "Artist");
-    fields->album = field("Album", track.album, "Album");
-    fields->category = field("Category", track.category, "For example Power or Recurrent");
-    body.emplace<ui::Label>("Markers, in seconds from the start of the file", ui::TextRole::heading);
-    fields->cue_in = field("Cue in", marker_text(track.cue_in_ms), "Start of the file");
-    fields->intro = field("Intro ends", marker_text(track.intro_ms), "No intro");
-    fields->outro = field("Outro", marker_text(track.outro_ms), "Not set");
-    fields->cue_out = field("Cue out", marker_text(track.cue_out_ms), "End of the file");
-    body.emplace<ui::Label>(
-            "Length of the file: " +
-                (track.duration_ms > 0 ? format_duration(track.duration_ms) : std::string("not known")) +
-                (catalog_ != nullptr && track.id != 0 ? ". Save writes the shared music library."
-                                                      : ". This item is not in the shared music library."),
-            ui::TextRole::caption)
-        .set_wrap(true);
-    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
-    dialog->add_button(
-        "Save",
-        [this, index, track, fields] {
-            Track edited = track;
-            edited.title = fields->title->text();
-            edited.artist = fields->artist->text();
-            edited.album = fields->album->text();
-            edited.category = fields->category->text();
-            const auto cue_in = parse_marker(fields->cue_in->text());
-            const auto intro = parse_marker(fields->intro->text());
-            const auto outro = parse_marker(fields->outro->text());
-            const auto cue_out = parse_marker(fields->cue_out->text());
-            if (!cue_in || !intro || !outro || !cue_out) {
-                set_status("A marker is not a time. Type seconds, for example 12.5 or 1:02.25.");
-                return;
-            }
-            edited.cue_in_ms = *cue_in;
-            edited.intro_ms = *intro;
-            edited.outro_ms = *outro;
-            edited.cue_out_ms = *cue_out;
-            if (auto r = save_song_info(index, edited); !r.ok()) {
-                set_status(r.error().message);
-                return;
-            }
-            set_status("Saved the song information of " + edited.title + ".");
-        },
-        ui::DialogButton::accept);
+    auto dialog = std::make_unique<dc::app::FormDialog>("Song information");
+    auto& form = dialog->form();
+    fields->title = &form.add_text("Title", track.title, "Title");
+    fields->artist = &form.add_text("Artist", track.artist, "Artist");
+    fields->album = &form.add_text("Album", track.album, "Album");
+    fields->category = &form.add_text("Category", track.category, "For example Power or Recurrent");
+    form.add_heading("Markers, in seconds from the start of the file");
+    fields->cue_in = &form.add_text("Cue in", marker_text(track.cue_in_ms), "Start of the file");
+    fields->intro = &form.add_text("Intro ends", marker_text(track.intro_ms), "No intro");
+    fields->outro = &form.add_text("Outro", marker_text(track.outro_ms), "Not set");
+    fields->cue_out = &form.add_text("Cue out", marker_text(track.cue_out_ms), "End of the file");
+    form.add_note("Length of the file: " +
+                  (track.duration_ms > 0 ? format_duration(track.duration_ms) : std::string("not known")) +
+                  (catalog_ != nullptr && track.id != 0 ? ". Save writes the shared music library."
+                                                        : ". This item is not in the shared music library."));
+    dialog->on_save([this, index, track, fields]() -> std::string {
+        Track edited = track;
+        edited.title = fields->title->text();
+        edited.artist = fields->artist->text();
+        edited.album = fields->album->text();
+        edited.category = fields->category->text();
+        const auto cue_in = parse_marker(fields->cue_in->text());
+        const auto intro = parse_marker(fields->intro->text());
+        const auto outro = parse_marker(fields->outro->text());
+        const auto cue_out = parse_marker(fields->cue_out->text());
+        if (!cue_in || !intro || !outro || !cue_out) {
+            return "A marker is not a time. Type seconds, for example 12.5 or 1:02.25.";
+        }
+        edited.cue_in_ms = *cue_in;
+        edited.intro_ms = *intro;
+        edited.outro_ms = *outro;
+        edited.cue_out_ms = *cue_out;
+        if (auto r = save_song_info(index, edited); !r.ok()) {
+            return r.error().message;
+        }
+        set_status("Saved the song information of " + edited.title + ".");
+        return {};
+    });
     ui::Dialog::show(root_.context(), std::move(dialog));
 }
 
@@ -744,6 +752,7 @@ void MainWindow::start_segment(int minutes) {
 
 /// Runs the automation and updates all values that change with time.
 void MainWindow::tick() {
+    fit_header();
     const s64 now = now_ms();
     studio_.tick(now);
     for (auto& m : studio_.take_messages()) {
@@ -887,60 +896,14 @@ void MainWindow::save() {
     }
 }
 
-/// Shows text fields for the media server and the station server. Save applies them at once.
-void MainWindow::show_connections() {
-    struct Fields {
-        ui::CheckBox* keep_on;
-        ui::TextField* keep_url;
-        ui::TextField* keep_token;
-        ui::TextField* keep_host;
-        ui::CheckBox* backline_on;
-        ui::TextField* backline_url;
-        ui::TextField* backline_token;
-        ui::TextField* backline_channel;
-    };
-    auto dialog = std::make_unique<ui::Dialog>("Connections", 520.0f);
-    auto& body = dialog->set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
-    body.set_padding(ui::Insets::all(12)).set_align(ui::Align::stretch);
-    auto fields = std::make_shared<Fields>();
-    body.emplace<ui::Label>("Media server (DeckCast Keep)", ui::TextRole::heading);
-    auto& keep_note = body.emplace<ui::Label>(
-        "Air asks Keep for the path of each file on this computer. When this computer cannot read the storage, "
-        "Air downloads the file into a cache and plays the copy.",
-        ui::TextRole::caption);
-    keep_note.set_wrap(true);
-    fields->keep_on = &body.emplace<ui::CheckBox>("Use the media server", settings_.keep.enabled);
-    fields->keep_url = &body.emplace<ui::TextField>(settings_.keep.url, "https://keep.example.lan:8443");
-    fields->keep_token = &body.emplace<ui::TextField>(settings_.keep.token, "Token (keep_...)");
-    fields->keep_host = &body.emplace<ui::TextField>(
-        settings_.keep.host == 0 ? std::string() : std::to_string(settings_.keep.host), "Host ID of this computer");
-    body.emplace<ui::Label>("Station server (DeckCast Backline)", ui::TextRole::heading);
-    auto& backline_note = body.emplace<ui::Label>(
-        "Air checks the link now. The rundown from the server and the commands come when the Backline API is "
-        "ready. Air never waits for the server to stay on air.",
-        ui::TextRole::caption);
-    backline_note.set_wrap(true);
-    fields->backline_on = &body.emplace<ui::CheckBox>("Use the station server", settings_.backline.enabled);
-    fields->backline_url = &body.emplace<ui::TextField>(settings_.backline.url, "https://backline.example.lan");
-    fields->backline_token = &body.emplace<ui::TextField>(settings_.backline.token, "Studio token");
-    fields->backline_channel = &body.emplace<ui::TextField>(settings_.backline.channel, "Channel, for example fm");
-    dialog->add_button("Cancel", {}, ui::DialogButton::cancel);
-    dialog->add_button(
-        "Save",
-        [this, fields] {
-            settings_.keep.enabled = fields->keep_on->checked();
-            settings_.keep.url = fields->keep_url->text();
-            settings_.keep.token = fields->keep_token->text();
-            settings_.keep.host = std::strtoull(fields->keep_host->text().c_str(), nullptr, 10);
-            settings_.backline.enabled = fields->backline_on->checked();
-            settings_.backline.url = fields->backline_url->text();
-            settings_.backline.token = fields->backline_token->text();
-            settings_.backline.channel = fields->backline_channel->text();
-            save();
-            apply_connections();
-        },
-        ui::DialogButton::accept);
-    ui::Dialog::show(root_.context(), std::move(dialog));
+/// Has one page.
+dc::app::SettingsPages MainWindow::settings_pages() {
+    dc::app::SettingsPages pages;
+    pages.push_back(std::make_unique<ConnectionsPage>(settings_.keep, settings_.backline, [this] {
+        save();
+        apply_connections();
+    }));
+    return pages;
 }
 
 /// Gives the resolver a new Keep client, and wakes the check thread.

@@ -1,6 +1,6 @@
 # Connections
 
-Air can connect to two DeckCast servers. Both are optional. Without them, Air plays local files and works on its own. Set them in **Tools › Connections**. The settings file keeps them (see [window.md](window.md)).
+Air can connect to two DeckCast servers. Both are optional. Without them, Air plays local files and works on its own. Set them in **Tools › Connections**, a page of the settings window. The settings file keeps them (see [window.md](window.md)).
 
 ## 1 Media server: DeckCast Keep
 

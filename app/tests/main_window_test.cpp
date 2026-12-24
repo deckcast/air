@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <deque>
 #include <vector>
 
@@ -277,6 +278,25 @@ TEST_F(WindowTest, SongInformationDialog) {
     edited.intro_ms = edited.duration_ms + 1000;
     EXPECT_FALSE(window.save_song_info(0, edited).ok());
     EXPECT_FALSE(window.save_song_info(999, studio.library()[0]).ok());
+}
+
+/// Checks that the last part of the header, ON AIR, is in the window at each size, and that all parts show again in a
+/// wide window. The width 1100 is the smallest window, and 1152 is a
+/// window of 1440 pixels at a size of 125 %.
+TEST_F(WindowTest, OnAirAlwaysShows) {
+    const auto visible_parts = [&](f32 width) {
+        root.layout({width, 700});
+        window.tick();
+        root.layout({width, 700});
+        const auto parts = window.header().children();
+        EXPECT_LE(parts.back()->bounds().right(), width) << "at width " << width;
+        return std::ranges::count_if(parts, [](const auto& p) { return p->visible(); });
+    };
+    const auto all = visible_parts(1440);
+    EXPECT_LT(visible_parts(1152), all);
+    EXPECT_LT(visible_parts(1100), all);
+    (void)visible_parts(900);
+    EXPECT_EQ(visible_parts(1440), all);
 }
 
 }  // namespace
