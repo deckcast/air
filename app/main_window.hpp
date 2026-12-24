@@ -122,11 +122,15 @@ public:
     /// Gives the settings, for the tests.
     [[nodiscard]] const Settings& settings() const noexcept { return settings_; }
 
+    /// Gives the header, for the tests.
+    [[nodiscard]] const ui::Stack& header() const noexcept { return *header_; }
+
     /// Gives the text of the status bar, for the tests.
     [[nodiscard]] const std::string& status_text() const noexcept { return status_; }
 
-    /// Shows the Connections dialog.
-    void show_connections();
+protected:
+    /// Adds the page Connections.
+    [[nodiscard]] dc::app::SettingsPages settings_pages() override;
 
 private:
     /// The widgets of one deck.
@@ -145,6 +149,8 @@ private:
     void build_menu();
     /// Builds the header: the word mark, the view tabs, the clocks and the Auto DJ switch.
     void build_header();
+    /// Hides parts of the header that do not fit in the width of the window.
+    void fit_header();
     /// Builds the Requests and decks view.
     void build_requests_decks(ui::Stack& page);
     /// Builds the Auto DJ view.
@@ -199,6 +205,9 @@ private:
     std::string status_;
     std::string links_;
 
+    ui::Stack* header_{nullptr};
+    ui::WordMark* word_mark_{nullptr};
+    f32 fitted_width_{0};  ///< The width of the window at the last fit_header.
     ui::Label* clock_label_{nullptr};
     ui::Label* hour_label_{nullptr};
     ui::Label* segment_label_{nullptr};
