@@ -27,11 +27,13 @@ On macOS, use Command in place of Ctrl. The core toolkit does not give the funct
 | Auto DJ | Turns Auto DJ on or off (Ctrl+D). |
 | ON AIR | An item of deck A or B plays on air. |
 
+In a narrow window, or with a larger size of the text, the header hides the top of the hour first, then the name of the program, then the segment. The ON AIR mark always shows.
+
 ## 3 Menus
 
 | Menu | Commands |
 | --- | --- |
-| File | Add files to the library (Ctrl+O), Add carts, Quit (Ctrl+Q) |
+| File | Add files to the library (Ctrl+O), Add carts, Settings, Quit (Ctrl+Q) |
 | Edit | Remove from the queue (Delete), Clear the queue, Song information (Ctrl+I) |
 | View | The four views (Ctrl+1 to Ctrl+4), Dark or light mode (Ctrl+Shift+D) |
 | Studio | Start next (Ctrl+N), Auto DJ on or off (Ctrl+D), Start a segment, Stop the segment, the three transitions. A check mark shows the present transition |
@@ -69,6 +71,18 @@ The Auto DJ view has the transition editor: the mode (cut, linear or smooth), th
 
 ![The Auto DJ view](images/auto-dj-light.png)
 
+### 4.3 Settings
+
+**File › Settings** opens the settings window.
+
+| Page | Contents |
+| --- | --- |
+| Appearance | Dark or light mode, the accent color, and the size of the text and the controls |
+| Connections | The media server and the station server. **Tools › Connections** opens this page. See [connections.md](connections.md). |
+| Hot keys | The hot key of each command in the menus. Click a hot key and press the new key. Backspace removes it |
+
+**Save** checks all pages. When an input has a problem, the window stays open and saves nothing. A larger size gives the views less space.
+
 ## 5 Options
 
 | Option | Effect |
@@ -83,7 +97,7 @@ The Auto DJ view has the transition editor: the mode (cut, linear or smooth), th
 
 ## 6 Settings file
 
-`air/frame.json` in the user settings folder keeps the dark or light mode. All other settings are in `air/settings.json`.
+`air/frame.json` in the user settings folder keeps the choices of the pages Appearance and Hot keys. All other settings are in `air/settings.json`.
 
 The file is `air/settings.json` in the user settings folder. It has these groups:
 
