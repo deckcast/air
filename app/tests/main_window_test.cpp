@@ -63,7 +63,7 @@ struct WindowTest : ::testing::Test {
 
 /// Checks WindowTest: starts on requests and decks.
 TEST_F(WindowTest, StartsOnRequestsAndDecks) {
-    EXPECT_EQ(window.view(), View::requests_decks);
+    EXPECT_EQ(window.view_id(), "requests_decks");
     paint();
 }
 
@@ -83,11 +83,11 @@ TEST_F(WindowTest, MenuShowsTheTransition) {
 /// Checks WindowTest: shortcuts switch views.
 TEST_F(WindowTest, ShortcutsSwitchViews) {
     EXPECT_TRUE(ctrl('1'));
-    EXPECT_EQ(window.view(), View::auto_dj);
+    EXPECT_EQ(window.view_id(), "auto_dj");
     EXPECT_TRUE(ctrl('4'));
-    EXPECT_EQ(window.view(), View::vinyl);
+    EXPECT_EQ(window.view_id(), "vinyl");
     EXPECT_TRUE(ctrl('3'));
-    EXPECT_EQ(window.view(), View::live_talk);
+    EXPECT_EQ(window.view_id(), "live_talk");
     paint();
     EXPECT_FALSE(ctrl('x'));
     ui::KeyEvent plain;
@@ -103,7 +103,7 @@ TEST_F(WindowTest, AddFilesShortcut) {
     EXPECT_FALSE(ctrl('o'));
     EXPECT_FALSE(ctrl('1'));
     EXPECT_EQ(root.popup_count(), 1U);
-    EXPECT_EQ(window.view(), View::requests_decks);
+    EXPECT_EQ(window.view_id(), "requests_decks");
 }
 
 /// Checks WindowTest: Delete removes the selected items, and only when the queue table has the focus.
@@ -265,6 +265,31 @@ TEST_F(WindowTest, TransitionEditor) {
     EXPECT_FLOAT_EQ(window.settings().gaps.threshold_db, -60.0f);
     window.show_view(View::auto_dj);
     paint();
+}
+
+/// Checks WindowTest: a panel can go into a different view and keeps its state, and show_view finds a moved view.
+TEST_F(WindowTest, PanelsAndViewsCanChange) {
+    window.set_media(demo_library(), demo_carts());
+    window.queue_library_item(0);
+    window.show_view(View::auto_dj);
+    paint();
+    ASSERT_NE(find_table(*root.content(), window.queue_rows()), nullptr);
+    EXPECT_FALSE(find_table(*root.content(), window.queue_rows())->parent()->parent()->visible());
+    EXPECT_TRUE(window.commands().run("panel.queue"));
+    paint();
+    EXPECT_TRUE(find_table(*root.content(), window.queue_rows())->parent()->parent()->visible());
+
+    // The user moves Requests and decks to the first place.
+    dc::Settings saved;
+    saved.set("view_list", "requests_decks auto_dj");
+    saved.set("program_views", "auto_dj requests_decks live_talk vinyl");
+    window.load_layout(saved);
+    window.show_view(View::requests_decks);
+    EXPECT_EQ(window.view_id(), "requests_decks");
+    window.show_view(View::vinyl);  // The user deleted it: no change.
+    EXPECT_EQ(window.view_id(), "requests_decks");
+    EXPECT_TRUE(ctrl('1'));
+    EXPECT_EQ(window.view_id(), "requests_decks");
 }
 
 /// Checks WindowTest: the song information editor opens on a library item and paints.
