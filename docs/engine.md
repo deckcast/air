@@ -69,7 +69,7 @@ With Auto DJ on, the studio:
 2. Starts the next item at the transition point of the item on air.
 3. Starts the next item at once when no item is on air.
 
-`Rotation` picks a song in two steps:
+`Rotation` is in the `dc_broadcast` library of core, so Roll and Backline pick in the same way. `Studio::set_library()` gives it the library, and it makes an index. It picks a song in two steps:
 
 1. It picks a category at random. A category with weight 4 plays about four times as often as a category with weight 1. A category with weight 0 does not play. Only categories that have an allowed song are in the choice.
 2. In that category, it picks the allowed song that played least recently. Songs that never played come first, in random order.
@@ -84,6 +84,8 @@ A song is allowed when it obeys the separation rules:
 | The same library item | 6 hours |
 
 The rules ignore the case of ASCII letters. When no song is allowed, the rotation ignores the rules for one pick and takes the song that played least recently, so that the station does not go silent. The event log then shows a message.
+
+When no song has a category with a weight, the studio ignores the weights for one pick, and the event log shows a message.
 
 ## 6 The studio
 
@@ -101,10 +103,10 @@ The rules ignore the case of ASCII letters. When no song is allowed, the rotatio
 
 ## 7 The clocks
 
-`SegmentTimer` counts down one segment of a show, for example a talk break of 2 minutes. A negative remaining time is the overrun. `ms_to_top_of_hour()`, `format_clock()` and `format_duration()` give the values of the studio clock.
+`SegmentTimer` counts down one segment of a show, for example a talk break of 2 minutes. A negative remaining time is the overrun. `SegmentTimer`, `ms_to_top_of_hour()` and `format_clock()` are in the `dc_broadcast` library of core. They and `format_duration()` give the values of the studio clock.
 
 ## 8 Benchmarks
 
-`air_engine_bench` measures the hot paths. In a release build on a 4-core cloud computer, the program bus renders 256 stereo frames with a crossfade and a cart in about 4 µs, and the rotation picks from 20,000 songs in about 2 ms. The gap killer reads the ends of a 4-minute item in about 0.85 ms.
+`air_engine_bench` measures the hot paths. In a release build on a 4-core cloud computer, the program bus renders 256 stereo frames with a crossfade and a cart in about 4 µs, and the rotation picks from 20,000 songs in less than 1 µs. The index of 20,000 songs takes about 4 ms after each change of the library. The gap killer reads the ends of a 4-minute item in about 0.85 ms.
 
 `air_catalog_bench` measures the library: Air reads 10,000 tracks with their cues in about 125 ms at start, a save of the song information takes about 50 µs, a play log takes about 11 µs, and Air reads 5,000 recent plays for the rotation in about 3.7 ms.

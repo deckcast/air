@@ -12,7 +12,6 @@
 #include <deckcast/air/media_resolver.hpp>
 #include <deckcast/air/program_bus.hpp>
 #include <deckcast/air/queue.hpp>
-#include <deckcast/air/rotation.hpp>
 #include <deckcast/air/track.hpp>
 #include <deckcast/audio/frame_reader.hpp>
 #include <deckcast/audio/player.hpp>
@@ -138,7 +137,7 @@ public:
     void set_duck_gain(f32 gain) noexcept { bus_->set_duck_gain(gain); }
 
     /// Sets the library that Auto DJ picks from.
-    void set_library(std::vector<Track> library) { library_ = std::move(library); }
+    void set_library(std::vector<Track> library);
 
     /// Gives the library.
     [[nodiscard]] const std::vector<Track>& library() const noexcept { return library_; }
@@ -147,7 +146,7 @@ public:
     [[nodiscard]] Queue& queue() noexcept { return queue_; }
 
     /// Gives the rotation.
-    [[nodiscard]] Rotation& rotation() noexcept { return rotation_; }
+    [[nodiscard]] broadcast::Rotation& rotation() noexcept { return rotation_; }
 
     /// Runs the automation: it loads opened files, cues the next item, starts transitions and stops
     /// items at their cue out. Call it 20 to 60 times each second. now_ms is the wall clock in ms.
@@ -199,6 +198,9 @@ private:
     /// Loads the files that the loader opened into their players.
     void take_loaded();
 
+    /// Picks a song from the library for Auto DJ. Gives no value for an empty library.
+    [[nodiscard]] std::optional<broadcast::RotationPick> pick_song(s64 now_ms);
+
     /// Gives the next item for a deck: the queue, then the rotation when Auto DJ is on.
     std::optional<Track> next_item(s64 now_ms);
 
@@ -223,7 +225,7 @@ private:
     std::array<Deck, kDeckCount> decks_;
     std::unique_ptr<ProgramBus> bus_;
     Queue queue_;
-    Rotation rotation_;
+    broadcast::Rotation rotation_;
     std::vector<Track> library_;
     CrossfadeSettings crossfade_;
     bool auto_{false};

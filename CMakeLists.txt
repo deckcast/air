@@ -29,7 +29,7 @@ set(DC_BUILD_EXAMPLES OFF)
 set(DC_BUILD_UI ${AIR_BUILD_APP})
 # Only the core libraries that Air uses. CMake adds the libraries that they need (dc_library adds
 # dc_db and dc_tags).
-set(DC_LIBRARIES "audio;dsp;media;net;library")
+set(DC_LIBRARIES "audio;broadcast;dsp;media;net;library")
 if(AIR_BUILD_APP)
   list(APPEND DC_LIBRARIES ui app)
 endif()

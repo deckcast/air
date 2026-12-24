@@ -258,15 +258,37 @@ Result<void> Studio::play_cart(Track cart) {
     return {};
 }
 
+/// Keeps the library, and gives it to the rotation, which makes its index.
+void Studio::set_library(std::vector<Track> library) {
+    library_ = std::move(library);
+    std::vector<broadcast::RotationItem> items(library_.size());
+    std::transform(library_.begin(), library_.end(), items.begin(), rotation_item);
+    rotation_.set_library(items);
+}
+
+/// Uses the weights first. When no song has a category with a weight, picks from all the songs, so that the station
+/// does not go silent.
+std::optional<broadcast::RotationPick> Studio::pick_song(s64 now_ms) {
+    auto pick = rotation_.pick(now_ms);
+    if (!pick && !library_.empty()) {
+        const auto weights = rotation_.weights();
+        rotation_.set_weights({});
+        pick = rotation_.pick(now_ms);
+        rotation_.set_weights(weights);
+        message("Auto DJ: no song has a category with a weight, so it ignored the weights for one pick.");
+    }
+    return pick;
+}
+
 /// Takes the queue first. Auto DJ picks from the library only when the queue is empty.
 std::optional<Track> Studio::next_item(s64 now_ms) {
     if (auto t = queue_.pop_front()) {
         return t;
     }
-    if (!auto_ || library_.empty()) {
+    if (!auto_) {
         return std::nullopt;
     }
-    const auto pick = rotation_.pick(library_, now_ms);
+    const auto pick = pick_song(now_ms);
     if (!pick) {
         return std::nullopt;
     }
@@ -298,7 +320,7 @@ void Studio::go_on_air(usize deck, s64 now_ms) {
     }
     on_air_ = deck_of(deck);
     if (k.track) {
-        rotation_.record(*k.track, now_ms);
+        rotation_.record(rotation_item(*k.track), now_ms);
         played_.push_back(*k.track);
         message("On air: " + display_name(*k.track));
     }

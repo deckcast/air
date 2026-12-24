@@ -150,7 +150,17 @@ TEST_F(StudioTest, AutoDjPicksFromLibrary) {
     studio.set_auto(true);
     ASSERT_TRUE(until([&] { return studio.on_air().has_value(); }));
     EXPECT_EQ(studio.view(*studio.on_air()).track->title, "lib");
-    EXPECT_EQ(studio.rotation().history().size(), 1U);
+    EXPECT_FALSE(studio.rotation().allowed(rotation_item(studio.library()[0]), now));
+}
+
+/// Checks StudioTest: auto dj plays a song when no category of the library has a weight.
+TEST_F(StudioTest, AutoDjIgnoresWeightsThatMatchNothing) {
+    studio.set_library({item("lib", 500)});
+    studio.rotation().set_weights({{"Power", 4}});
+    studio.set_auto(true);
+    ASSERT_TRUE(until([&] { return studio.on_air().has_value(); }));
+    EXPECT_EQ(studio.view(*studio.on_air()).track->title, "lib");
+    ASSERT_EQ(studio.rotation().weights().size(), 1U);
 }
 
 /// Checks StudioTest: ms to next counts down.

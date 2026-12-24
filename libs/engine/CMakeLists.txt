@@ -10,12 +10,11 @@ air_add_library(engine
     src/media_resolver.cpp
     src/program_bus.cpp
     src/queue.cpp
-    src/rotation.cpp
-    src/segment_clock.cpp
     src/settings.cpp
     src/studio.cpp
   DEPS
     deckcast::audio
+    deckcast::broadcast
     deckcast::dsp
     deckcast::net
   PRIVATE_DEPS
@@ -27,8 +26,6 @@ air_add_library(engine
     tests/media_resolver_test.cpp
     tests/program_bus_test.cpp
     tests/queue_test.cpp
-    tests/rotation_test.cpp
-    tests/segment_clock_test.cpp
     tests/settings_test.cpp
     tests/studio_test.cpp
   BENCHMARKS
