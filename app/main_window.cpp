@@ -197,7 +197,7 @@ void MainWindow::add_commands() {
 void MainWindow::build_menu() {
     std::vector<dc::app::CommandMenuItem> views = view_menu();
     views.emplace_back("-");
-    views.emplace_back("app.mode");
+    views.push_back(mode_menu());
     std::vector<dc::app::CommandMenuItem> segments;
     for (const int minutes : kSegmentMinutes) {
         segments.emplace_back("segment." + std::to_string(minutes));
