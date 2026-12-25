@@ -7,6 +7,7 @@
 /// The data of one item that Air can play: a song, a jingle, an advert or a cart.
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/broadcast/rotation.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -49,5 +50,10 @@ struct Track {
     /// Gives the length of play from cue in to the end. The value is never negative.
     [[nodiscard]] s64 play_ms() const noexcept { return std::max<s64>(0, end_ms() - cue_in_ms); }
 };
+
+/// Gives the parts of an item that the rotation uses. The texts point into the track.
+[[nodiscard]] inline broadcast::RotationItem rotation_item(const Track& track) noexcept {
+    return {static_cast<broadcast::MediaId>(track.id), track.artist, track.title, track.album, track.category};
+}
 
 }  // namespace dc::air

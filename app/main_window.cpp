@@ -601,17 +601,11 @@ void MainWindow::set_catalog(Catalog* catalog) {
     }
     // Air's own plays fill the history of the rotation, so that the separation rules continue after a
     // restart. The plays of the other programs have no effect on Auto DJ.
-    const SeparationRules& rules = studio_.rotation().rules();
-    const s64 window = std::max({rules.artist_ms, rules.title_ms, rules.album_ms, rules.track_ms});
-    const s64 now = now_ms();
-    if (auto plays = catalog_->plays_since(now - window); plays.ok()) {
+    const s64 window = studio_.rotation().rules().longest_ms();
+    if (auto plays = catalog_->plays_since(now_ms() - window); plays.ok()) {
         for (const auto& p : plays.value()) {
-            Track t;
-            t.id = p.track_id;
-            t.title = p.title;
-            t.artist = p.artist;
-            t.album = p.album;
-            studio_.rotation().record(t, p.played_at_ms);
+            studio_.rotation().record({static_cast<broadcast::MediaId>(p.track_id), p.artist, p.title, p.album, {}},
+                                      p.played_at_ms);
         }
     } else {
         set_status("Air's play log could not be read: " + plays.error().message);
@@ -771,9 +765,9 @@ void MainWindow::tick() {
             }
         }
     }
-    const s64 day = local_ms_of_day(clock_());
-    clock_label_->set_text(format_clock(day));
-    hour_label_->set_text("Top of hour " + format_duration(ms_to_top_of_hour(day)));
+    const s64 day = broadcast::local_ms_of_day(clock_());
+    clock_label_->set_text(broadcast::format_clock(day));
+    hour_label_->set_text("Top of hour " + format_duration(broadcast::ms_to_top_of_hour(day)));
     if (segment_.running()) {
         const s64 left = segment_.remaining_ms(now);
         segment_label_->set_text((left < 0 ? "Over " : "Segment ") + format_duration(left < 0 ? -left : left));

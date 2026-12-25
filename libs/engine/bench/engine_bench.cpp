@@ -7,7 +7,8 @@
 #include <deckcast/air/gap_killer.hpp>
 #include <deckcast/air/program_bus.hpp>
 #include <deckcast/air/queue.hpp>
-#include <deckcast/air/rotation.hpp>
+#include <deckcast/air/track.hpp>
+#include <deckcast/broadcast/rotation.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -61,20 +62,39 @@ std::vector<Track> library(usize size) {
     return lib;
 }
 
+/// Gives the parts of the songs that the rotation uses.
+std::vector<broadcast::RotationItem> items_of(const std::vector<Track>& lib) {
+    std::vector<broadcast::RotationItem> items(lib.size());
+    std::transform(lib.begin(), lib.end(), items.begin(), rotation_item);
+    return items;
+}
+
 /// Picks one song from a library, with 100 plays in the history.
 void BM_RotationPick(benchmark::State& state) {
     const auto lib = library(static_cast<usize>(state.range(0)));
-    Rotation rotation;
+    broadcast::Rotation rotation;
+    rotation.set_library(items_of(lib));
     for (usize i = 0; i < 100; ++i) {
-        rotation.record(lib[i * 7 % lib.size()], static_cast<s64>(i) * 210000);
+        rotation.record(rotation_item(lib[i * 7 % lib.size()]), static_cast<s64>(i) * 210000);
     }
     const s64 now = 100 * 210000;
     for (auto _ : state) {
-        auto pick = rotation.pick(lib, now);
+        auto pick = rotation.pick(now);
         benchmark::DoNotOptimize(pick);
     }
 }
 BENCHMARK(BM_RotationPick)->Arg(1000)->Arg(20000);
+
+/// Gives a library to the rotation, as the studio does after each change of the library.
+void BM_RotationSetLibrary(benchmark::State& state) {
+    const auto lib = library(static_cast<usize>(state.range(0)));
+    broadcast::Rotation rotation;
+    for (auto _ : state) {
+        rotation.set_library(items_of(lib));
+        benchmark::ClobberMemory();
+    }
+}
+BENCHMARK(BM_RotationSetLibrary)->Arg(20000)->Unit(benchmark::kMillisecond);
 
 /// Computes the start times of a queue of 200 items, as the window does on each refresh.
 void BM_QueueStartTimes(benchmark::State& state) {

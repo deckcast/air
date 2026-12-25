@@ -244,8 +244,10 @@ TEST_F(WindowTest, CatalogFillsLibraryAndLogsPlays) {
     Studio restarted{StudioConfig{}, resolver, demo_opener()};
     MainWindow again{other_root, restarted, resolver, Settings{}, {}, [](std::function<void()>) {}, {}};
     again.set_catalog(catalog.get());
-    ASSERT_EQ(restarted.rotation().history().size(), 1U);
-    EXPECT_EQ(restarted.rotation().history()[0].id, edited.id);
+    const s64 played_at = plays.value()[0].played_at_ms;
+    EXPECT_FALSE(restarted.rotation().allowed(rotation_item(edited), played_at + 1));
+    EXPECT_TRUE(
+        restarted.rotation().allowed(rotation_item(edited), played_at + restarted.rotation().rules().longest_ms()));
     window.set_catalog(nullptr);
 }
 

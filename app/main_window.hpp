@@ -11,11 +11,11 @@
 
 #include <deckcast/air/backline.hpp>
 #include <deckcast/air/catalog.hpp>
-#include <deckcast/air/segment_clock.hpp>
 #include <deckcast/air/settings.hpp>
 #include <deckcast/air/studio.hpp>
 #include <deckcast/app/main_window.hpp>
 #include <deckcast/base/about.hpp>
+#include <deckcast/broadcast/segment_timer.hpp>
 #include <deckcast/ui/ui.hpp>
 
 #include <array>
@@ -199,7 +199,7 @@ private:
     std::filesystem::path settings_file_;
     ClientFactory clients_;
     WallClock clock_;
-    SegmentTimer segment_;
+    broadcast::SegmentTimer segment_;
     std::vector<Track> carts_;
     s64 queue_version_{-1};
     std::string status_;

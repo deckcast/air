@@ -4,6 +4,7 @@
 #include "media.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/text.hpp>
 
 #include <algorithm>
 #include <array>
@@ -23,7 +24,7 @@ constexpr std::array<std::string_view, 9> kAudioExtensions{".mp3", ".flac", ".wa
 
 /// Tells if a file has an audio extension.
 bool is_audio(const std::filesystem::path& file) {
-    const std::string ext = fold_case(path_to_utf8(file.extension()));
+    const std::string ext = text::ascii_lower(path_to_utf8(file.extension()));
     return std::find(kAudioExtensions.begin(), kAudioExtensions.end(), ext) != kAudioExtensions.end();
 }
 
