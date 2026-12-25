@@ -48,7 +48,7 @@ In a narrow window, or with a larger size of the text, the header hides the top 
 | --- | --- |
 | File | Add files to the library (Ctrl+O), Add carts, Settings, Quit (Ctrl+Q) |
 | Edit | Remove from the queue (Delete), Clear the queue, Song information (Ctrl+I) |
-| View | The views (Ctrl+1 to Ctrl+9), Next view (Ctrl+Tab), Previous view (Ctrl+Shift+Tab), Edit views, Dark or light mode (Ctrl+Shift+D) |
+| View | The views (Ctrl+1 to Ctrl+9), Next view (Ctrl+Tab), Previous view (Ctrl+Shift+Tab), Edit views, Theme: Same as the system, Dark, Light, Swap dark and light (Ctrl+Shift+D) |
 | Studio | Start next (Ctrl+N), Auto DJ on or off (Ctrl+D), Start a segment, Stop the segment, the three transitions. A check mark shows the present transition |
 | Tools | Connections |
 | Window | The panels, Lock layout (Ctrl+L), Reset layout |
@@ -102,7 +102,7 @@ The Auto DJ view has the transition editor: the mode (cut, linear or smooth), th
 | Option | Effect |
 | --- | --- |
 | `--demo` | Use a demo library of tones and demo carts, and not the shared music library. |
-| `--dark`, `--light` | Use this theme for this run. |
+| `--dark`, `--light` | Use this theme for this run. Without it, Air uses the dark or light mode of the system. |
 | `--screenshot FILE` | Draw the window with the demo library into a PNG file, and stop. |
 | `--view N` | With `--screenshot`: show view N (1 to 4). |
 | `--song-info` | With `--screenshot`: show the song information editor. |
