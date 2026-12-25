@@ -16,8 +16,8 @@ TEST(Settings, RoundTrip) {
     s.rules.artist_ms = 1234;
     s.duck_gain = 0.25F;
     s.gaps = GapSettings{false, -40.0F, 1000, 5000};
-    s.keep = KeepSettings{true, "https://keep", "keep_x", 3, "/tmp/cache"};
-    s.backline = BacklineSettings{true, "https://backline", "t", "fm"};
+    s.keep = KeepSettings{{true, "https://keep", "keep_x"}, 3, "/tmp/cache"};
+    s.backline = BacklineSettings{{true, "https://backline", "t"}, "fm"};
     auto back = settings_from_json(to_json(s));
     ASSERT_TRUE(back.ok()) << back.error().message;
     const Settings& r = back.value();

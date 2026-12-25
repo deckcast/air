@@ -10,9 +10,11 @@
 namespace dc::air {
 namespace {
 
+using client::LinkState;
+
 /// Gives settings for a test server.
 BacklineSettings server() {
-    return BacklineSettings{true, "https://backline.test", "studio-token", "fm"};
+    return BacklineSettings{{true, "https://backline.test", "studio-token"}, "fm"};
 }
 
 /// Checks Backline: off without settings.

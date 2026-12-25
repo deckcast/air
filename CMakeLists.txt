@@ -29,12 +29,12 @@ set(DC_BUILD_EXAMPLES OFF)
 set(DC_BUILD_UI ${AIR_BUILD_APP})
 # Only the core libraries that Air uses. CMake adds the libraries that they need (dc_library adds
 # dc_db and dc_tags).
-set(DC_LIBRARIES "audio;broadcast;dsp;media;net;library")
+set(DC_LIBRARIES "audio;broadcast;client;dsp;media;net;library")
 if(AIR_BUILD_APP)
   list(APPEND DC_LIBRARIES ui app)
 endif()
-# The decks read audio files through dc_media (FFmpeg). dc_net (libcurl) connects to the media
-# server (DeckCast Keep) and, later, to the station server (DeckCast Backline).
+# The decks read audio files through dc_media (FFmpeg). dc_client and dc_net (libcurl)
+# connect to the media server (DeckCast Keep) and to the station server (DeckCast Backline).
 set(DC_WITH_FFMPEG ON)
 set(DC_WITH_NET ON)
 add_subdirectory(external/core EXCLUDE_FROM_ALL)
