@@ -18,6 +18,9 @@ TEST(Settings, RoundTrip) {
     s.gaps = GapSettings{false, -40.0F, 1000, 5000};
     s.keep = KeepSettings{true, "https://keep", "keep_x", 3, "/tmp/cache"};
     s.backline = BacklineSettings{true, "https://backline", "t", "fm"};
+    s.talk.inputs = {{TalkKind::caller, "Line 1", "ab12", "USB phone box", 3, true, 0.5F, false}};
+    s.talk.delay_ms = 10'000;
+    s.talk.headphones = true;
     auto back = settings_from_json(to_json(s));
     ASSERT_TRUE(back.ok()) << back.error().message;
     const Settings& r = back.value();
@@ -31,6 +34,7 @@ TEST(Settings, RoundTrip) {
     EXPECT_FALSE(r.gaps.enabled);
     EXPECT_FLOAT_EQ(r.gaps.threshold_db, -40.0F);
     EXPECT_EQ(r.gaps.max_tail_ms, 5000);
+    EXPECT_EQ(r.talk, s.talk);
     EXPECT_TRUE(r.keep.enabled);
     EXPECT_EQ(r.keep.host, 3U);
     EXPECT_EQ(r.keep.cache_folder, std::filesystem::path("/tmp/cache"));
@@ -44,6 +48,7 @@ TEST(Settings, DefaultsAndErrors) {
     EXPECT_EQ(d.value().crossfade.mode, CrossfadeMode::smooth);
     EXPECT_FALSE(d.value().keep.enabled);
     EXPECT_FALSE(d.value().keep.cache_folder.empty());
+    EXPECT_EQ(settings_from_json(R"({"talk":{"delay_ms":-5}})").value().talk, TalkSettings{});
     EXPECT_FALSE(settings_from_json("[1]").ok());
     EXPECT_FALSE(settings_from_json(R"({"crossfade":{"duration_ms":"long"}})").ok());
 }

@@ -6,10 +6,13 @@
 //
 //   --demo              Use a demo library of tones and demo carts, and not the shared music library.
 //   --view N            With --screenshot: show view N (1 to 4).
+//   --talk-settings     With --screenshot: show the settings of the Live talk view.
 //   --song-info         With --screenshot: show the song information editor for the item on air.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -71,6 +74,8 @@ protected:
             demo_ = true;
         } else if (option == "--song-info") {
             song_info_ = true;
+        } else if (option == "--talk-settings") {
+            talk_settings_ = true;
         } else if (option == "--view") {
             view_ = std::atoi(rest.next().value_or("").c_str());
         } else {
@@ -97,12 +102,15 @@ protected:
             main.set_catalog(catalog_.get());
         }
         start_output();
+        main.connect_talk();
         return {};
     }
 
     /// Shows the demo library on air, without an audio device.
     Result<void> start_screenshot(ui::Root& root) override {
-        MainWindow& main = make_window(root, Settings{}, {}, {});
+        Settings settings;
+        settings.talk = demo_talk();
+        MainWindow& main = make_window(root, settings, {}, {});
         main.set_wall_clock(screenshot_time);
         main.set_media(demo_library(), demo_carts());
         for (usize i = 1; i < 6; ++i) {
@@ -119,10 +127,12 @@ protected:
         studio_->set_auto(true);
         main.start_segment(2);
         main.set_link_states("Keep 0.1.0", "Off");
+        show_guests();
         // Play about 12 seconds, so that the deck shows a position and deck B has the next item.
         std::vector<f32> block(1024 * 2);
         for (int i = 0; i < 560; ++i) {
-            studio_->output().render(block, 2);
+            speak(i);
+            desk_->output().render(block, 2);
             if (i % 8 == 0) {
                 studio_->wait_for_loader();
                 main.tick();
@@ -133,6 +143,9 @@ protected:
         main.show_view(static_cast<View>(std::clamp(view_, 1, 4) - 1));
         if (song_info_) {
             main.show_song_info(0);
+        }
+        if (talk_settings_) {
+            (void)main.commands().run("live.settings");
         }
         return {};
     }
@@ -148,9 +161,42 @@ private:
     /// Makes the studio and the main window in a root. An empty clients function means no network.
     MainWindow& make_window(ui::Root& root, Settings settings, std::filesystem::path file, ClientFactory clients) {
         studio_.emplace(StudioConfig{}, resolver_, demo_opener());
+        desk_.emplace(LiveDeskConfig{}, studio_->output());
         return window_.emplace(
-            root, *studio_, resolver_, std::move(settings), std::move(file),
+            root, *studio_, *desk_, resolver_, std::move(settings), std::move(file),
             [this](std::function<void()> task) { post(std::move(task)); }, std::move(clients));
+    }
+
+    /// Fills the talk mixer for the screenshot, without a device.
+    void show_guests() {
+        const s64 now =
+            std::chrono::duration_cast<std::chrono::milliseconds>(screenshot_time().time_since_epoch()).count();
+        const s64 start = now - 134'000;
+        for (usize i = 0; i < desk_->size(); ++i) {
+            desk_->simulate_connection(i, i != 2);
+        }
+        desk_->start_delay(now - 460'000);
+        desk_->advance(start);
+        (void)desk_->describe_guest(1, "Ana R.", "The new bridge", start);
+        (void)desk_->set_ready(1, start);
+        (void)desk_->set_on(1, true, start);
+        (void)desk_->describe_guest(3, "Jess", "A story about the bridge, short and clear", start);
+        (void)desk_->set_ready(3, start);
+        (void)desk_->describe_guest(4, "Marcus", "Wants to greet a friend", start);
+        (void)desk_->set_on(0, true, now);
+    }
+
+    /// Sends a tone with a slow change of the level into each input, for the meters of the screenshot.
+    void speak(int block_index) {
+        static constexpr std::array<f32, 5> kLevels{0.35F, 0.22F, 0.0F, 0.08F, 0.02F};
+        std::vector<f32> tone(1024);
+        for (usize i = 0; i < desk_->size(); ++i) {
+            for (usize f = 0; f < tone.size(); ++f) {
+                const auto at = static_cast<f64>(static_cast<usize>(block_index) * tone.size() + f);
+                tone[f] = kLevels[i % kLevels.size()] * static_cast<f32>(std::sin(at * 0.03));
+            }
+            desk_->sink(i).capture(tone, 1);
+        }
     }
 
     /// Opens the shared music library. Without it, Air keeps the library in memory. The demo does not call this, so
@@ -170,7 +216,7 @@ private:
         config.sample_rate = 48000;
         config.channels = 2;
         config.latency = audio::Latency::safe;
-        auto opened = audio::AudioOutput::open(config, studio_->output());
+        auto opened = audio::AudioOutput::open(config, desk_->output());
         if (!opened.ok()) {
             print_error("no audio output: " + opened.error().message);
             return;
@@ -184,9 +230,11 @@ private:
     bool demo_{false};
     int view_{2};
     bool song_info_{false};
+    bool talk_settings_{false};
     // Each of these uses the ones above it, so the order is important.
     SwitchResolver resolver_{std::make_shared<LocalResolver>()};
     std::optional<Studio> studio_;
+    std::optional<LiveDesk> desk_;
     std::unique_ptr<Catalog> catalog_;
     std::optional<MainWindow> window_;
     std::unique_ptr<audio::AudioOutput> output_;

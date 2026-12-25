@@ -7,6 +7,7 @@
 #include <deckcast/air/gap_killer.hpp>
 #include <deckcast/air/program_bus.hpp>
 #include <deckcast/air/queue.hpp>
+#include <deckcast/air/talk_bus.hpp>
 #include <deckcast/air/track.hpp>
 #include <deckcast/broadcast/rotation.hpp>
 
@@ -48,6 +49,26 @@ void BM_ProgramBusCrossfade(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<s64>(frames));
 }
 BENCHMARK(BM_ProgramBusCrossfade)->Arg(256)->Arg(1024);
+
+/// Renders 256 frames through the talk bus with a number of voices on air and a delay of 1 s.
+void BM_TalkBus(benchmark::State& state) {
+    Constant source;
+    TalkBus bus(source, 48000, 2, 20 * 48000);
+    bus.set_talk_over_gain(0.25F);
+    for (usize i = 0; i < static_cast<usize>(state.range(0)); ++i) {
+        bus.channel(i).input().add(source);
+        bus.channel(i).set_voice(true);
+        bus.channel(i).set_on(true);
+    }
+    bus.delay().set_target(48000);
+    std::vector<f32> out(256 * 2);
+    for (auto _ : state) {
+        bus.render(out, 2);
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 256);
+}
+BENCHMARK(BM_TalkBus)->Arg(0)->Arg(1)->Arg(kTalkChannels);
 
 /// Makes a library with 20 categories and a history of the last six hours.
 std::vector<Track> library(usize size) {

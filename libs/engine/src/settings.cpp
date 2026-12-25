@@ -36,6 +36,49 @@ CrossfadeMode mode_from_key(const std::string& key) noexcept {
     return CrossfadeMode::smooth;
 }
 
+/// Gives the inputs of the talk mixer as a JSON list.
+nlohmann::json inputs_to_json(const std::vector<TalkInput>& inputs) {
+    nlohmann::json list = nlohmann::json::array();
+    for (const TalkInput& i : inputs) {
+        list.push_back({{"kind", name_of(i.kind)},
+                        {"name", i.name},
+                        {"device_id", i.device_id},
+                        {"device_name", i.device_name},
+                        {"first_channel", i.first_channel},
+                        {"stereo", i.stereo},
+                        {"fader", i.fader},
+                        {"voice", i.voice}});
+    }
+    return list;
+}
+
+/// Reads the settings of the Live talk view. Settings that check() refuses give the defaults, so that a wrong value in
+/// the file does not stop the desk.
+TalkSettings talk_from_json(const nlohmann::json& j) {
+    TalkSettings t;
+    for (const auto& item : j.value("inputs", nlohmann::json::array())) {
+        TalkInput i;
+        i.kind = talk_kind_from(item.value("kind", std::string("host")));
+        i.name = item.value("name", std::string{});
+        i.device_id = item.value("device_id", std::string{});
+        i.device_name = item.value("device_name", std::string{});
+        i.first_channel = item.value("first_channel", i.first_channel);
+        i.stereo = item.value("stereo", i.stereo);
+        i.fader = item.value("fader", i.fader);
+        i.voice = item.value("voice", i.voice);
+        t.inputs.push_back(std::move(i));
+    }
+    t.delay_ms = j.value("delay_ms", t.delay_ms);
+    t.dump_ms = j.value("dump_ms", t.dump_ms);
+    t.stretch_percent = j.value("stretch_percent", t.stretch_percent);
+    t.talk_over_gain = j.value("talk_over_gain", t.talk_over_gain);
+    t.callers_need_delay = j.value("callers_need_delay", t.callers_need_delay);
+    t.headphones = j.value("headphones", t.headphones);
+    t.headphones_device_id = j.value("headphones_device_id", t.headphones_device_id);
+    t.headphones_device_name = j.value("headphones_device_name", t.headphones_device_name);
+    return check(t).ok() ? t : TalkSettings{};
+}
+
 }  // namespace
 
 /// Writes one object for each group of settings. The tokens are in the file: the file is private to the user.
@@ -61,6 +104,16 @@ std::string to_json(const Settings& s) {
           {"max_lead_ms", s.gaps.max_lead_ms},
           {"max_tail_ms", s.gaps.max_tail_ms}}},
         {"duck_gain", s.duck_gain},
+        {"talk",
+         {{"inputs", inputs_to_json(s.talk.inputs)},
+          {"delay_ms", s.talk.delay_ms},
+          {"dump_ms", s.talk.dump_ms},
+          {"stretch_percent", s.talk.stretch_percent},
+          {"talk_over_gain", s.talk.talk_over_gain},
+          {"callers_need_delay", s.talk.callers_need_delay},
+          {"headphones", s.talk.headphones},
+          {"headphones_device_id", s.talk.headphones_device_id},
+          {"headphones_device_name", s.talk.headphones_device_name}}},
         {"keep",
          {{"enabled", s.keep.enabled},
           {"url", s.keep.url},
@@ -107,6 +160,9 @@ Result<Settings> settings_from_json(std::string_view text) {
             s.gaps.max_tail_ms = g->value("max_tail_ms", s.gaps.max_tail_ms);
         }
         s.duck_gain = j.value("duck_gain", s.duck_gain);
+        if (const auto t = j.find("talk"); t != j.end() && t->is_object()) {
+            s.talk = talk_from_json(*t);
+        }
         if (const auto k = j.find("keep"); k != j.end() && k->is_object()) {
             s.keep.enabled = k->value("enabled", false);
             s.keep.url = k->value("url", std::string{});

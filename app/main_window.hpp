@@ -7,10 +7,12 @@
 /// The main window of Air: the menu bar, the header with the view tabs, the clock and the segment timer,
 /// the views, and the status bar with the connection states. See docs/window.md.
 
+#include "live_talk.hpp"
 #include "media.hpp"
 
 #include <deckcast/air/backline.hpp>
 #include <deckcast/air/catalog.hpp>
+#include <deckcast/air/live_desk.hpp>
 #include <deckcast/air/settings.hpp>
 #include <deckcast/air/studio.hpp>
 #include <deckcast/app/main_window.hpp>
@@ -43,7 +45,7 @@ namespace dc::air::app {
 enum class View {
     auto_dj,         ///< Auto DJ: the rotation and the transitions.
     requests_decks,  ///< Requests and decks: the decks, the carts, the queue and the library.
-    live_talk,       ///< Live talk: the mic, guests and calls (milestone 4).
+    live_talk,       ///< Live talk: the microphones, the broadcast delay, the guests and the calls.
     vinyl,           ///< Vinyl: two DJ decks as in Floor (milestone 7).
 };
 
@@ -58,8 +60,9 @@ using WallClock = std::function<std::chrono::system_clock::time_point()>;
 /// The main window. Call all functions on the UI thread.
 class MainWindow final : public dc::app::MainWindow {
 public:
-    /// Builds the window in the root. The studio and the resolver must exist as long as the window.
-    MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver, Settings settings,
+    /// Builds the window in the root. The studio, the desk and the resolver must exist as long as the window. The
+    /// window gives the settings to the desk, but connect_talk() opens the devices.
+    MainWindow(ui::Root& root, Studio& studio, LiveDesk& desk, SwitchResolver& resolver, Settings settings,
                std::filesystem::path settings_file, Post post, ClientFactory clients);
 
     /// Stops the connection checks.
@@ -101,6 +104,12 @@ public:
     /// Starts a segment of a number of minutes.
     void start_segment(int minutes);
 
+    /// Opens the microphones and the headphones of the Live talk view. The status bar shows a problem.
+    void connect_talk();
+
+    /// Uses and saves the settings of the Live talk view, and opens its devices.
+    void set_talk(const TalkSettings& talk);
+
     /// Runs the studio automation and updates the decks, the clocks and the tables.
     void tick();
 
@@ -126,7 +135,7 @@ public:
     [[nodiscard]] const std::string& status_text() const noexcept { return status_; }
 
 protected:
-    /// Adds the page Connections.
+    /// Adds the pages Live talk and Connections.
     [[nodiscard]] dc::app::SettingsPages settings_pages() override;
 
 private:
@@ -177,6 +186,8 @@ private:
     void update_transition_editor();
     /// Builds a panel that a later milestone fills.
     void build_plan(std::string_view panel, const char* plan);
+    /// Shows or hides the marks for the microphone and the delay in the header.
+    void update_marks(s64 now);
     /// Updates the widgets of a deck.
     void update_deck(DeckId deck);
     /// Shows the file dialog that adds audio files to the library.
@@ -206,7 +217,13 @@ private:
     /// Updates the studio at each tick of the window.
     void on_tick() override { tick(); }
 
+    /// Writes the faders of the talk mixer some time after the last move.
+    void save_faders(s64 now);
+
     Studio& studio_;
+    LiveDesk& desk_;
+    LiveTalk live_talk_;
+    s64 faders_moved_ms_{0};  ///< The time of the last move of a talk fader that is not in the settings file, or 0.
     SwitchResolver& resolver_;
     Catalog* catalog_{nullptr};
     Settings settings_;
@@ -232,6 +249,8 @@ private:
     ui::ToggleButton* auto_button_{nullptr};
     ui::ToggleButton* auto_view_button_{nullptr};
     ui::Label* on_air_label_{nullptr};
+    ui::Label* mic_label_{nullptr};
+    ui::Label* delay_label_{nullptr};
     std::array<DeckWidgets, 2> decks_{};
     ui::Label* aux_label_{nullptr};
     ui::ProgressBar* aux_bar_{nullptr};

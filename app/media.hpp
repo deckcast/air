@@ -9,6 +9,7 @@
 
 #include <deckcast/air/media_resolver.hpp>
 #include <deckcast/air/studio.hpp>
+#include <deckcast/air/talk_settings.hpp>
 #include <deckcast/air/track.hpp>
 
 #include <filesystem>
@@ -32,6 +33,9 @@ namespace dc::air::app {
 
 /// Gives the demo carts.
 [[nodiscard]] std::vector<Track> demo_carts();
+
+/// Gives the inputs of the talk mixer for the demo: a host, two guests and two telephone lines.
+[[nodiscard]] TalkSettings demo_talk();
 
 /// Gives an opener that plays "demo:<ms>:<hz>" paths as tones and opens other files with FFmpeg.
 [[nodiscard]] ReaderOpener demo_opener();

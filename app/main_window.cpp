@@ -4,6 +4,7 @@
 #include "main_window.hpp"
 
 #include "connections_page.hpp"
+#include "talk_page.hpp"
 
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/text_format.hpp>
@@ -30,7 +31,9 @@ const std::vector<dc::app::PanelName> kPanels{
     {"auto_dj", "Auto DJ"},
     {"transition", "Transition"},
     {"gaps", "Gap killer"},
-    {"live_talk", "Live talk"},
+    {"live_talk", "Talk mixer"},
+    {"delay", "Broadcast delay"},
+    {"guests", "Guests and calls"},
     {"vinyl", "Vinyl"},
 };
 
@@ -47,13 +50,23 @@ std::vector<dc::app::NamedView> program_views() {
            {"carts", {0, 76, 70, 44}},
            {"queue", {70, 0, 50, 60}},
            {"library", {70, 60, 50, 60}}}}},
-        {"Live talk", {"live_talk", {{"live_talk", {}}}}},
+        {"Live talk",
+         {"live_talk",
+          {{"delay", {0, 0, 58, 30}},
+           {"guests", {0, 30, 58, 52}},
+           {"queue", {0, 82, 58, 38}},
+           {"live_talk", {58, 0, 62, 54}},
+           {"next", {58, 54, 62, 21}},
+           {"carts", {58, 75, 62, 45}}}}},
         {"Vinyl", {"vinyl", {{"vinyl", {}}}}},
     };
 }
 
 /// The lengths in the menu Start a segment, in minutes.
 constexpr std::array<int, 4> kSegmentMinutes{1, 2, 3, 5};
+
+/// The time from the last move of a talk fader to the write of the settings file.
+constexpr s64 kSaveFadersMs = 1000;
 
 /// The time between two ticks of the window, in seconds.
 constexpr f64 kTickSeconds = 1.0 / 30.0;
@@ -88,10 +101,21 @@ const char* state_text(DeckState state, bool on_air) {
 }  // namespace
 
 /// Builds the frame and the views, and starts the connection checks when the program has a network.
-MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver, Settings settings,
+MainWindow::MainWindow(ui::Root& root, Studio& studio, LiveDesk& desk, SwitchResolver& resolver, Settings settings,
                        std::filesystem::path settings_file, Post post, ClientFactory clients)
     : dc::app::MainWindow(root, std::move(post)),
       studio_(studio),
+      desk_(desk),
+      live_talk_(desk, root,
+                 {.now_ms = [this] { return now_ms(); },
+                  .report = [this](const Result<void>& result) { report(result); },
+                  .tell = [this](std::string text) { set_status(std::move(text)); },
+                  .open_settings = [this] { static_cast<void>(show_settings(TalkPage::kName)); },
+                  .changed =
+                      [this](const TalkSettings& talk) {
+                          settings_.talk = talk;
+                          faders_moved_ms_ = now_ms();
+                      }}),
       resolver_(resolver),
       settings_(std::move(settings)),
       settings_file_(std::move(settings_file)),
@@ -102,6 +126,7 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver,
     studio_.set_gap_killer(settings_.gaps);
     studio_.rotation().set_weights(settings_.weights);
     studio_.rotation().set_rules(settings_.rules);
+    const Result<void> talk = desk_.apply(settings_.talk, now_ms());
 
     add_commands();
     build_menu();
@@ -111,6 +136,7 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver,
     start_ticks(kTickSeconds);
     set_link_states("Off", "Off");
     show_view(View::requests_decks);
+    report(talk);
     refresh_library();
     refresh_queue();
 
@@ -124,6 +150,9 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver,
 /// Stops the check thread. A result that it posts later sees that the window is gone.
 MainWindow::~MainWindow() {
     alive_->store(false);
+    if (faders_moved_ms_ != 0) {
+        save();
+    }
     {
         const std::lock_guard lock(check_mutex_);
         check_stop_ = true;
@@ -172,6 +201,22 @@ void MainWindow::add_commands() {
               .label = "Auto DJ on or off",
               .hot_key = "Ctrl+D",
               .action = [this] { studio_.set_auto(!studio_.auto_dj()); }})
+        .add({.id = "live.mic",
+              .label = "Microphone on or off",
+              .hot_key = "Ctrl+M",
+              .action = [this] { live_talk_.toggle_mic(); },
+              .checked = [this] { return desk_.mic_live(); }})
+        .add({.id = "live.dump", .label = "Dump", .hot_key = "Ctrl+K", .action = [this] { live_talk_.dump(); }})
+        .add({.id = "live.build_delay",
+              .label = "Build the broadcast delay",
+              .action = [this] { desk_.start_delay(now_ms()); }})
+        .add({.id = "live.exit_delay",
+              .label = "Exit the broadcast delay",
+              .action = [this] { desk_.leave_delay(now_ms()); }})
+        .add({.id = "live.connect", .label = "Connect the inputs again", .action = [this] { connect_talk(); }})
+        .add({.id = "live.settings",
+              .label = "Live talk settings...",
+              .action = [this] { static_cast<void>(show_settings(TalkPage::kName)); }})
         .add({.id = "segment.stop", .label = "Stop the segment", .action = [this] { segment_.stop(); }})
         .add({.id = "tools.connections", .label = "Connections...", .action = [this] {
                   (void)show_settings(ConnectionsPage::kName);
@@ -216,6 +261,8 @@ void MainWindow::build_menu() {
           "transition.cut",
           "transition.linear",
           "transition.smooth"}},
+        {"Live",
+         {"live.mic", "live.dump", "-", "live.build_delay", "live.exit_delay", "-", "live.connect", "live.settings"}},
         {"Tools", {"tools.connections"}},
         {"Window", panel_menu(kPanels)},
         {"Help", {"app.about"}},
@@ -258,6 +305,12 @@ void MainWindow::build_header() {
     auto_button_ = &header.emplace<ui::ToggleButton>("Auto DJ");
     auto_button_->set_tooltip("Ctrl+D");
     auto_button_->on_change([this](bool on) { studio_.set_auto(on); });
+    // The two marks are empty and take no space when there is nothing to tell.
+    delay_label_ = &header.emplace<ui::Label>("", ui::TextRole::value, ui::TextAlign::center);
+    delay_label_->set_visible(false);
+    mic_label_ = &header.emplace<ui::Label>("MIC LIVE", ui::TextRole::heading, ui::TextAlign::center);
+    mic_label_->set_accent(true);
+    mic_label_->set_visible(false);
     on_air_label_ = &header.emplace<ui::Label>("OFF AIR", ui::TextRole::heading, ui::TextAlign::center);
     on_air_label_->set_fixed_size({80, 0});
 }
@@ -302,10 +355,12 @@ void MainWindow::build_panels() {
     build_auto_dj();
     build_transition();
     build_gaps();
-    build_plan("live_talk",
-               "The microphone channel with its processing, the talk-over and the profanity delay, remote guests "
-               "from a browser link with a waiting room, and phone calls that you record while the music plays "
-               "and then play back as if they were live. Milestone 4 of the roadmap adds this view.");
+    live_talk_.build_delay(panel_body("delay"));
+    live_talk_.build_mixer(panel_body("live_talk"));
+    // The space on the right is for the scroll bar.
+    live_talk_.build_guests(
+        panel_body("guests", PanelBody::scrolls, 14.0f).set_padding(ui::Insets{0.0f, 0.0f, 14.0f, 0.0f}));
+    live_talk_.rebuild();
     build_plan("vinyl",
                "Two DJ decks as in DeckCast Floor: spinning album art on the platters, scrolling waveforms, pitch "
                "and the crossfader, and DJ controller hardware. The on-air deck is protected from a bump of the "
@@ -766,6 +821,33 @@ void MainWindow::start_segment(int minutes) {
     segment_.start(std::to_string(minutes) + " min segment", minutes * 60000LL, now_ms());
 }
 
+/// The desk shows the problem of each input in the view too.
+void MainWindow::connect_talk() {
+    report(desk_.connect());
+    live_talk_.update();
+}
+
+/// The desk refuses new inputs while a channel is on air.
+void MainWindow::set_talk(const TalkSettings& talk) {
+    if (const auto applied = desk_.apply(talk, now_ms()); !applied.ok()) {
+        report(applied);
+        return;
+    }
+    settings_.talk = desk_.settings();
+    save();
+    live_talk_.rebuild();
+    connect_talk();
+    relayout();
+}
+
+/// A drag of a fader makes many changes, and one write is sufficient.
+void MainWindow::save_faders(s64 now) {
+    if (faders_moved_ms_ != 0 && now - faders_moved_ms_ >= kSaveFadersMs) {
+        faders_moved_ms_ = 0;
+        save();
+    }
+}
+
 /// Runs the automation and updates all values that change with time.
 void MainWindow::tick() {
     fit_header();
@@ -781,6 +863,11 @@ void MainWindow::tick() {
             }
         }
     }
+    for (const std::string& name : desk_.advance(now)) {
+        set_status(name + " lost the connection and is off air.");
+    }
+    live_talk_.update();
+    save_faders(now);
     const s64 day = broadcast::local_ms_of_day(clock_());
     clock_label_->set_text(broadcast::format_clock(day));
     hour_label_->set_text("Top of hour " + format_duration(broadcast::ms_to_top_of_hour(day)));
@@ -793,6 +880,7 @@ void MainWindow::tick() {
     auto_button_->set_on(studio_.auto_dj());
     auto_view_button_->set_on(studio_.auto_dj());
     on_air_label_->set_text(studio_.on_air() && studio_.view(*studio_.on_air()).on_air ? "ON AIR" : "OFF AIR");
+    update_marks(now);
     update_deck(DeckId::a);
     update_deck(DeckId::b);
     const DeckView aux = studio_.view(DeckId::aux);
@@ -812,6 +900,21 @@ void MainWindow::tick() {
                             " items. Queue: " + std::to_string(studio_.queue().size()) + " items.");
     refresh_queue();
     root_.context().invalidate();
+}
+
+/// Fits the header again when a mark appears or goes away.
+void MainWindow::update_marks(s64 now) {
+    const s64 depth = desk_.delay().depth_ms(now);
+    const bool mic = desk_.mic_live();
+    if (mic != mic_label_->visible() || (depth > 0) != delay_label_->visible()) {
+        mic_label_->set_visible(mic);
+        delay_label_->set_visible(depth > 0);
+        fitted_width_ = 0;
+        fit_header();
+    }
+    if (depth > 0) {
+        delay_label_->set_text("Delay " + std::to_string((depth + 500) / 1000) + " s");
+    }
 }
 
 /// Reads the deck view of the studio.
@@ -912,9 +1015,20 @@ void MainWindow::save() {
     }
 }
 
-/// Has one page.
+/// The inputs of the talk mixer come first, because a presenter changes them more often.
 dc::app::SettingsPages MainWindow::settings_pages() {
     dc::app::SettingsPages pages;
+    pages.push_back(std::make_unique<TalkPage>(
+        desk_.settings(), talk_devices(),
+        [this](const TalkSettings& talk) {
+            const auto possible = desk_.can_apply(talk);
+            return possible.ok() ? std::string() : possible.error().message;
+        },
+        [this](const TalkSettings& talk) {
+            if (talk != desk_.settings()) {
+                set_talk(talk);
+            }
+        }));
     pages.push_back(std::make_unique<ConnectionsPage>(settings_.keep, settings_.backline, [this] {
         save();
         apply_connections();

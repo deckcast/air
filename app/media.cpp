@@ -109,6 +109,26 @@ std::vector<Track> demo_carts() {
     return carts;
 }
 
+/// The voices have no processing, so that the demo tones keep their level.
+TalkSettings demo_talk() {
+    TalkSettings talk;
+    const auto add = [&talk](TalkKind kind, const char* name, const char* device, f32 fader) {
+        TalkInput input;
+        input.kind = kind;
+        input.name = name;
+        input.device_name = device;
+        input.fader = fader;
+        input.voice = false;
+        talk.inputs.push_back(std::move(input));
+    };
+    add(TalkKind::host, "Host", "Studio mic 1", 0.75F);
+    add(TalkKind::guest, "Guest 1", "Studio mic 2", 0.7F);
+    add(TalkKind::guest, "Guest 2", "Studio mic 3", 0.7F);
+    add(TalkKind::caller, "Line 1", "USB phone box", 0.6F);
+    add(TalkKind::caller, "Line 2", "USB phone box", 0.6F);
+    return talk;
+}
+
 /// Makes a sine tone at -12 dBFS with 20 ms fades at the ends, or opens the file with FFmpeg.
 ReaderOpener demo_opener() {
     return [files = file_reader_opener()](const std::filesystem::path& file, u32 rate,
