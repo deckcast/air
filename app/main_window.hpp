@@ -14,6 +14,7 @@
 #include <deckcast/air/settings.hpp>
 #include <deckcast/air/studio.hpp>
 #include <deckcast/app/main_window.hpp>
+#include <deckcast/app/panel_view.hpp>
 #include <deckcast/base/about.hpp>
 #include <deckcast/broadcast/segment_timer.hpp>
 #include <deckcast/ui/ui.hpp>
@@ -27,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -36,19 +38,14 @@ class HttpClient;
 
 namespace dc::air::app {
 
-/// The views. Each view is a layout for one task of the presenter. Ctrl+1 to Ctrl+4 switch them.
+/// The views of the program. Each view is a layout for one task of the presenter. The user can change the views and
+/// make more views.
 enum class View {
     auto_dj,         ///< Auto DJ: the rotation and the transitions.
     requests_decks,  ///< Requests and decks: the decks, the carts, the queue and the library.
     live_talk,       ///< Live talk: the mic, guests and calls (milestone 4).
     vinyl,           ///< Vinyl: two DJ decks as in Floor (milestone 7).
 };
-
-/// The number of views.
-inline constexpr usize kViewCount = 4;
-
-/// Gives the name of a view, for example "Requests and decks".
-[[nodiscard]] std::string_view view_name(View view) noexcept;
 
 using dc::app::Post;
 
@@ -68,11 +65,11 @@ public:
     /// Stops the connection checks.
     ~MainWindow() override;
 
-    /// Shows a view.
+    /// Shows a view of the program. Does nothing when the user deleted it.
     void show_view(View view);
 
-    /// Gives the view on the screen.
-    [[nodiscard]] View view() const noexcept { return static_cast<View>(current_page()); }
+    /// Gives the id of the view on the screen, for example "requests_decks".
+    [[nodiscard]] const std::string& view_id() const;
 
     /// Uses the shared music library. The window reads its tracks into the studio, adds files to it, saves the
     /// song information in it and logs each play in it. The catalog must exist as long as the window. A null
@@ -151,18 +148,35 @@ private:
     void build_header();
     /// Hides parts of the header that do not fit in the width of the window.
     void fit_header();
-    /// Builds the Requests and decks view.
-    void build_requests_decks(ui::Stack& page);
-    /// Builds the Auto DJ view.
-    void build_auto_dj(ui::Stack& page);
-    /// Builds the transition editor of the Auto DJ view.
-    void build_transition_editor(ui::Stack& page);
+    /// Builds the movable panels and the views.
+    void build_panels();
+    /// What the contents of a panel do in a panel that is too small.
+    enum class PanelBody {
+        scrolls,  ///< They keep their height, and the panel scrolls.
+        fills,    ///< They use the height of the panel. A table scrolls its own rows.
+    };
+    /// Gives a panel an empty column for its contents.
+    [[nodiscard]] ui::Stack& panel_body(std::string_view id, PanelBody kind = PanelBody::scrolls, f32 gap = 8.0f);
+    /// Builds the panel of deck A or B.
+    void build_deck(std::string_view panel, DeckId deck);
+    /// Builds the panel for the change to the next item.
+    void build_next();
+    /// Builds the panel of the carts.
+    void build_carts();
+    /// Builds the panel of the queue.
+    void build_queue();
+    /// Builds the panel of the library.
+    void build_library();
+    /// Builds the panel of the rotation.
+    void build_auto_dj();
+    /// Builds the panel of the transition editor.
+    void build_transition();
+    /// Builds the panel of the gap killer.
+    void build_gaps();
     /// Shows the transition settings in the controls of the transition editor.
     void update_transition_editor();
-    /// Builds the page of a view that a later milestone adds.
-    void build_plan(ui::Stack& page, View view, const char* plan);
-    /// Builds the panel of deck A or B.
-    void build_deck(ui::Grid& row, DeckId deck);
+    /// Builds a panel that a later milestone fills.
+    void build_plan(std::string_view panel, const char* plan);
     /// Updates the widgets of a deck.
     void update_deck(DeckId deck);
     /// Shows the file dialog that adds audio files to the library.
@@ -207,7 +221,10 @@ private:
 
     ui::Stack* header_{nullptr};
     ui::WordMark* word_mark_{nullptr};
-    f32 fitted_width_{0};  ///< The width of the window at the last fit_header.
+    dc::app::PageTabs* tabs_{nullptr};
+    dc::app::PanelView* panels_{nullptr};
+    f32 fitted_width_{0};                           ///< The width of the window at the last fit_header.
+    std::vector<dc::app::NamedView> fitted_views_;  ///< The views at the last fit_header, because the tabs show them.
     ui::Label* clock_label_{nullptr};
     ui::Label* hour_label_{nullptr};
     ui::Label* segment_label_{nullptr};

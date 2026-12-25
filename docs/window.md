@@ -4,7 +4,7 @@
 
 ## 1 Views
 
-The header has a tab for each view. Each view is a layout for one task of the presenter.
+The header has a tab for each view. Each view is a set of panels for one task of the presenter.
 
 | View | Shortcut | Contents |
 | --- | --- | --- |
@@ -14,6 +14,19 @@ The header has a tab for each view. Each view is a layout for one task of the pr
 | Vinyl | Ctrl+4 | Not ready. Milestone 7 adds two DJ decks as in DeckCast Floor. |
 
 On macOS, use Command in place of Ctrl. The core toolkit does not give the function keys yet, so F1 to F4 do not switch the views. A later version of core adds them.
+
+### 1.1 Panels
+
+You can change each view:
+
+- To move a panel, drag the dots at the left of its title. On a different panel, the two panels change places.
+- To change the size of a panel, drag the space between two panels.
+- To show or hide a panel, use the menu **Window**. A panel can be in more than one view.
+- To stop all changes, use **Window › Lock layout** (Ctrl+L). Do this before a live show.
+- To get the first layout back, use **Window › Reset layout**.
+- To make, copy, rename, move or delete views, use **View › Edit views**.
+
+When a panel is too small for its contents, it scrolls. Air saves the layout in `air/layout.json`. The [guide of core](https://github.com/deckcast/core/blob/main/docs/modules/app.md#movable-panels) gives the keys and the format of the file.
 
 ![The Requests and decks view, dark theme](images/requests-and-decks-dark.png)
 
@@ -27,7 +40,7 @@ On macOS, use Command in place of Ctrl. The core toolkit does not give the funct
 | Auto DJ | Turns Auto DJ on or off (Ctrl+D). |
 | ON AIR | An item of deck A or B plays on air. |
 
-In a narrow window, or with a larger size of the text, the header hides the top of the hour first, then the name of the program, then the segment. The ON AIR mark always shows.
+In a narrow window, or with a larger size of the text, the header hides the top of the hour first, then the name of the program, then the segment. With many views, it can also hide the tabs. The menu **View** and the hot keys still show each view then. The ON AIR mark always shows.
 
 ## 3 Menus
 
@@ -35,9 +48,10 @@ In a narrow window, or with a larger size of the text, the header hides the top 
 | --- | --- |
 | File | Add files to the library (Ctrl+O), Add carts, Settings, Quit (Ctrl+Q) |
 | Edit | Remove from the queue (Delete), Clear the queue, Song information (Ctrl+I) |
-| View | The four views (Ctrl+1 to Ctrl+4), Dark or light mode (Ctrl+Shift+D) |
+| View | The views (Ctrl+1 to Ctrl+9), Next view (Ctrl+Tab), Previous view (Ctrl+Shift+Tab), Edit views, Dark or light mode (Ctrl+Shift+D) |
 | Studio | Start next (Ctrl+N), Auto DJ on or off (Ctrl+D), Start a segment, Stop the segment, the three transitions. A check mark shows the present transition |
 | Tools | Connections |
+| Window | The panels, Lock layout (Ctrl+L), Reset layout |
 | Help | About DeckCast Air |
 
 The Delete key removes the selected items only when the queue table has the focus. A shortcut does nothing while a menu or a dialog is open.
@@ -97,7 +111,7 @@ The Auto DJ view has the transition editor: the mode (cut, linear or smooth), th
 
 ## 6 Settings file
 
-`air/frame.json` in the user settings folder keeps the choices of the pages Appearance and Hot keys. All other settings are in `air/settings.json`.
+`air/frame.json` in the user settings folder keeps the choices of the pages Appearance and Hot keys, and `air/layout.json` keeps the views and their panels. All other settings are in `air/settings.json`.
 
 The file is `air/settings.json` in the user settings folder. It has these groups:
 

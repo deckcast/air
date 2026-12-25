@@ -19,8 +19,38 @@ namespace dc::air::app {
 
 namespace {
 
-/// The views in the order of the tabs.
-constexpr std::array<View, kViewCount> kViews{View::auto_dj, View::requests_decks, View::live_talk, View::vinyl};
+/// The movable panels: the fixed id for the layout file, and the title.
+const std::vector<dc::app::PanelName> kPanels{
+    {"deck_a", "Deck A"},
+    {"deck_b", "Deck B"},
+    {"next", "Next item"},
+    {"carts", "Aux deck (carts)"},
+    {"queue", "Queue and requests"},
+    {"library", "Library"},
+    {"auto_dj", "Auto DJ"},
+    {"transition", "Transition"},
+    {"gaps", "Gap killer"},
+    {"live_talk", "Live talk"},
+    {"vinyl", "Vinyl"},
+};
+
+/// Gives the views of the program with the places of their panels, in the order of the enum View.
+std::vector<dc::app::NamedView> program_views() {
+    return {
+        {"Auto DJ",
+         {"auto_dj", {{"auto_dj", {0, 0, 120, 44}}, {"transition", {0, 44, 60, 76}}, {"gaps", {60, 44, 60, 76}}}}},
+        {"Requests and decks",
+         {"requests_decks",
+          {{"deck_a", {0, 0, 35, 52}},
+           {"deck_b", {35, 0, 35, 52}},
+           {"next", {0, 52, 70, 24}},
+           {"carts", {0, 76, 70, 44}},
+           {"queue", {70, 0, 50, 60}},
+           {"library", {70, 60, 50, 60}}}}},
+        {"Live talk", {"live_talk", {{"live_talk", {}}}}},
+        {"Vinyl", {"vinyl", {{"vinyl", {}}}}},
+    };
+}
 
 /// The lengths in the menu Start a segment, in minutes.
 constexpr std::array<int, 4> kSegmentMinutes{1, 2, 3, 5};
@@ -55,28 +85,7 @@ const char* state_text(DeckState state, bool on_air) {
     return "";
 }
 
-/// Gives the name of a deck.
-const char* deck_name(DeckId deck) {
-    switch (deck) {
-        case DeckId::a: return "Deck A";
-        case DeckId::b: return "Deck B";
-        case DeckId::aux: return "Aux (carts)";
-    }
-    return "";
-}
-
 }  // namespace
-
-/// Gives the name of the tab.
-std::string_view view_name(View view) noexcept {
-    switch (view) {
-        case View::auto_dj: return "Auto DJ";
-        case View::requests_decks: return "Requests and decks";
-        case View::live_talk: return "Live talk";
-        case View::vinyl: return "Vinyl";
-    }
-    return "";
-}
 
 /// Builds the frame and the views, and starts the connection checks when the program has a network.
 MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver, Settings settings,
@@ -97,23 +106,7 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, SwitchResolver& resolver,
     add_commands();
     build_menu();
     build_header();
-    auto& pages = add_body<dc::app::PageStack>();
-    pages.set_padding(ui::Insets{16, 4, 16, 8});
-    for (usize i = 0; i < kViewCount; ++i) {
-        (void)pages.add_page();
-    }
-    use_pages(pages);
-    build_auto_dj(pages.page(0));
-    build_requests_decks(pages.page(1));
-    build_plan(pages.page(2), View::live_talk,
-               "The microphone channel with its processing, the talk-over and the profanity delay, remote guests "
-               "from a browser link with a waiting room, and phone calls that you record while the music plays "
-               "and then play back as if they were live. Milestone 4 of the roadmap adds this view.");
-    build_plan(pages.page(3), View::vinyl,
-               "Two DJ decks as in DeckCast Floor: spinning album art on the platters, scrolling waveforms, pitch "
-               "and the crossfader, and DJ controller hardware. The on-air deck is protected from a bump of the "
-               "jog wheel. Milestone 7 of the roadmap adds this view.");
-
+    build_panels();
     status_bar_ = &add_status_bar();
     start_ticks(kTickSeconds);
     set_link_states("Off", "Off");
@@ -183,13 +176,7 @@ void MainWindow::add_commands() {
         .add({.id = "tools.connections", .label = "Connections...", .action = [this] {
                   (void)show_settings(ConnectionsPage::kName);
               }});
-    for (usize i = 0; i < kViewCount; ++i) {
-        const std::string number = std::to_string(i + 1);
-        add_command({.id = "view." + number,
-                     .label = std::string(view_name(kViews[i])),
-                     .hot_key = "Ctrl+" + number,
-                     .action = [this, v = kViews[i]] { show_view(v); }});
-    }
+    add_panel_commands(kPanels);
     for (const int minutes : kSegmentMinutes) {
         add_command({.id = "segment." + std::to_string(minutes),
                      .label = std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes"),
@@ -208,10 +195,7 @@ void MainWindow::add_commands() {
 
 /// Builds the menu bar from the command table.
 void MainWindow::build_menu() {
-    std::vector<dc::app::CommandMenuItem> views;
-    for (usize i = 0; i < kViewCount; ++i) {
-        views.emplace_back("view." + std::to_string(i + 1));
-    }
+    std::vector<dc::app::CommandMenuItem> views = view_menu();
     views.emplace_back("-");
     views.emplace_back("app.mode");
     std::vector<dc::app::CommandMenuItem> segments;
@@ -233,6 +217,7 @@ void MainWindow::build_menu() {
           "transition.linear",
           "transition.smooth"}},
         {"Tools", {"tools.connections"}},
+        {"Window", panel_menu(kPanels)},
         {"Help", {"app.about"}},
     });
 }
@@ -261,11 +246,8 @@ void MainWindow::build_header() {
     header_ = &header;
     word_mark_ = &header.emplace<ui::WordMark>("DeckCast Air", 24.0f);
     header.emplace<ui::Spacer>(0.0f).set_fixed_size({12, 0});
-    std::vector<std::string> tabs;
-    for (usize i = 0; i < kViewCount; ++i) {
-        tabs.push_back("view." + std::to_string(i + 1));
-    }
-    use_navigation(header.emplace<dc::app::PageTabs>(commands(), tabs));
+    tabs_ = &header.emplace<dc::app::PageTabs>(commands(), view_commands());
+    use_navigation(*tabs_);
     header.emplace<ui::Spacer>();
     segment_label_ = &header.emplace<ui::Label>("No segment", ui::TextRole::value, ui::TextAlign::right);
     segment_label_->set_fixed_size({150, 0});
@@ -280,14 +262,16 @@ void MainWindow::build_header() {
     on_air_label_->set_fixed_size({80, 0});
 }
 
-/// Hides the least important parts first, until the others fit. ON AIR, the clock and the tabs always stay.
+/// Hides the least important parts first, until the others fit. ON AIR and the clock always stay. The tabs go away only
+/// when the user has many views. The menu and the hot keys still show each view then.
 void MainWindow::fit_header() {
     const ui::Size size = root_.size();
-    if (size.width == fitted_width_) {
+    if (size.width == fitted_width_ && panels_->views() == fitted_views_) {
         return;
     }
     fitted_width_ = size.width;
-    const std::array<ui::Widget*, 3> optional{hour_label_, word_mark_, segment_label_};
+    fitted_views_ = panels_->views();
+    const std::array<ui::Widget*, 4> optional{hour_label_, word_mark_, segment_label_, tabs_};
     for (ui::Widget* w : optional) {
         w->set_visible(true);
     }
@@ -300,15 +284,60 @@ void MainWindow::fit_header() {
     relayout();
 }
 
+/// Makes the panels, fills them, and adds the views of the program.
+void MainWindow::build_panels() {
+    auto& frame = add_body<ui::Stack>(ui::Axis::vertical);
+    frame.set_padding(ui::Insets{16, 4, 16, 8}).set_align(ui::Align::stretch);
+    panels_ = &frame.emplace<dc::app::PanelView>();
+    panels_->set_flex(1);
+    for (const auto& panel : kPanels) {
+        panels_->add_panel(panel.id, panel.title);
+    }
+    build_deck("deck_a", DeckId::a);
+    build_deck("deck_b", DeckId::b);
+    build_next();
+    build_carts();
+    build_queue();
+    build_library();
+    build_auto_dj();
+    build_transition();
+    build_gaps();
+    build_plan("live_talk",
+               "The microphone channel with its processing, the talk-over and the profanity delay, remote guests "
+               "from a browser link with a waiting room, and phone calls that you record while the music plays "
+               "and then play back as if they were live. Milestone 4 of the roadmap adds this view.");
+    build_plan("vinyl",
+               "Two DJ decks as in DeckCast Floor: spinning album art on the platters, scrolling waveforms, pitch "
+               "and the crossfader, and DJ controller hardware. The on-air deck is protected from a bump of the "
+               "jog wheel. Milestone 7 of the roadmap adds this view.");
+    update_transition_editor();
+    for (auto& view : program_views()) {
+        panels_->add_view(std::move(view.name), view.layout);
+    }
+    use_panels(*panels_);
+}
+
+/// The panel itself has the space around the contents.
+ui::Stack& MainWindow::panel_body(std::string_view id, PanelBody kind, f32 gap) {
+    auto& panel = *panels_->panel(id);
+    auto column = std::make_unique<ui::Stack>(ui::Axis::vertical, gap);
+    column->set_align(ui::Align::stretch);
+    if (kind == PanelBody::fills) {
+        return panel.set_body(std::move(column));
+    }
+    return panel.set_body(std::make_unique<ui::ScrollView>()).set_content(std::move(column));
+}
+
 /// Makes the panel of one deck.
-void MainWindow::build_deck(ui::Grid& row, DeckId deck) {
-    auto& panel = row.emplace<ui::Panel>(deck_name(deck));
-    auto& body = panel.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 6.0f));
-    body.set_padding(ui::Insets::all(10)).set_align(ui::Align::stretch);
+void MainWindow::build_deck(std::string_view panel, DeckId deck) {
+    auto& body = panel_body(panel, PanelBody::scrolls, 6.0f);
     DeckWidgets& w = decks_[index_of(deck)];
-    w.state = &body.emplace<ui::Label>("Empty", ui::TextRole::caption);
     w.title = &body.emplace<ui::Label>("No item", ui::TextRole::heading);
-    w.artist = &body.emplace<ui::Label>("", ui::TextRole::caption);
+    auto& details = body.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+    w.artist = &details.emplace<ui::Label>("", ui::TextRole::caption);
+    w.artist->set_flex(1);
+    w.state = &details.emplace<ui::Label>("Empty", ui::TextRole::caption, ui::TextAlign::right);
+    w.state->set_fixed_size({64, 0});
     w.bar = &body.emplace<ui::PositionBar>(0.0);
     auto& times = body.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     times.set_align(ui::Align::center);
@@ -327,20 +356,9 @@ void MainWindow::build_deck(ui::Grid& row, DeckId deck) {
     eject.on_click([this, deck] { studio_.eject(deck); });
 }
 
-/// Makes the decks and the carts on the left, and the queue and the library on the right.
-void MainWindow::build_requests_decks(ui::Stack& page) {
-    auto& columns = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
-    columns.set_align(ui::Align::stretch);
-    columns.set_flex(1);
-
-    auto& left = columns.emplace<ui::Stack>(ui::Axis::vertical, 12.0f);
-    left.set_align(ui::Align::stretch);
-    left.set_flex(1.2f);
-    auto& deck_row = left.emplace<ui::Grid>(2, 12.0f);
-    build_deck(deck_row, DeckId::a);
-    build_deck(deck_row, DeckId::b);
-
-    auto& transition = left.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
+/// Makes the panel for the change to the next item: the transition, the time, the program meter and the button.
+void MainWindow::build_next() {
+    auto& transition = panel_body("next").emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     transition.set_align(ui::Align::center);
     transition.emplace<ui::Label>("Transition", ui::TextRole::caption);
     mode_control_ = &transition.emplace<ui::SegmentedControl>(std::vector<std::string>{"Cut", "Linear", "Smooth"},
@@ -354,10 +372,11 @@ void MainWindow::build_requests_decks(ui::Stack& page) {
     auto& next = transition.emplace<ui::Button>("Start next", ui::ButtonKind::primary);
     next.set_tooltip("Ctrl+N");
     next.on_click([this] { report(studio_.start_next()); });
+}
 
-    auto& aux = left.emplace<ui::Panel>("Aux deck (carts)");
-    auto& aux_body = aux.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
-    aux_body.set_padding(ui::Insets::all(10)).set_align(ui::Align::stretch);
+/// Makes the panel of the aux deck with the cart pads.
+void MainWindow::build_carts() {
+    auto& aux_body = panel_body("carts");
     auto& aux_row = aux_body.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     aux_row.set_align(ui::Align::center);
     aux_label_ = &aux_row.emplace<ui::Label>("No cart", ui::TextRole::body);
@@ -366,15 +385,11 @@ void MainWindow::build_requests_decks(ui::Stack& page) {
     aux_stop.on_click([this] { studio_.stop(DeckId::aux); });
     aux_bar_ = &aux_body.emplace<ui::ProgressBar>(0.0f);
     cart_grid_ = &aux_body.emplace<ui::Grid>(4, 8.0f);
+}
 
-    auto& right = columns.emplace<ui::Stack>(ui::Axis::vertical, 12.0f);
-    right.set_align(ui::Align::stretch);
-    right.set_flex(1);
-
-    auto& queue = right.emplace<ui::Panel>("Queue and requests");
-    queue.set_flex(1);
-    auto& qbody = queue.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 6.0f));
-    qbody.set_padding(ui::Insets::all(8)).set_align(ui::Align::stretch);
+/// Makes the panel of the queue.
+void MainWindow::build_queue() {
+    auto& qbody = panel_body("queue", PanelBody::fills, 6.0f);
     queue_model_ = std::make_shared<ui::StringTableModel>();
     queue_table_ =
         &qbody.emplace<ui::Table>(std::vector<ui::Column>{{"Starts", 64, 0, ui::TextAlign::right, true, false},
@@ -411,11 +426,11 @@ void MainWindow::build_requests_decks(ui::Stack& page) {
         studio_.queue().clear();
         refresh_queue();
     });
+}
 
-    auto& library = right.emplace<ui::Panel>("Library");
-    library.set_flex(1);
-    auto& lbody = library.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 6.0f));
-    lbody.set_padding(ui::Insets::all(8)).set_align(ui::Align::stretch);
+/// Makes the panel of the music library.
+void MainWindow::build_library() {
+    auto& lbody = panel_body("library", PanelBody::fills, 6.0f);
     library_model_ = std::make_shared<ui::StringTableModel>();
     library_table_ =
         &lbody.emplace<ui::Table>(std::vector<ui::Column>{{"Title", 120, 1, ui::TextAlign::left, false, false},
@@ -450,9 +465,9 @@ void MainWindow::build_requests_decks(ui::Stack& page) {
     lbuttons.emplace<ui::Button>("Add files...").on_click([this] { choose_library_files(); });
 }
 
-/// Makes the Auto DJ view: the switch, the transition, the category weights and the separation rules.
-void MainWindow::build_auto_dj(ui::Stack& page) {
-    page.emplace<ui::Label>("Auto DJ", ui::TextRole::heading);
+/// Makes the panel of the rotation: the switch, the state and a note about the rules.
+void MainWindow::build_auto_dj() {
+    auto& page = panel_body("auto_dj");
     auto& row = page.emplace<ui::Stack>(ui::Axis::horizontal, 8.0f);
     row.set_align(ui::Align::center);
     auto_view_button_ = &row.emplace<ui::ToggleButton>("Auto DJ");
@@ -461,7 +476,6 @@ void MainWindow::build_auto_dj(ui::Stack& page) {
     next.on_click([this] { report(studio_.start_next()); });
     auto_summary_ = &page.emplace<ui::Label>("", ui::TextRole::body);
     auto_summary_->set_wrap(true);
-    build_transition_editor(page);
     auto& note = page.emplace<ui::Label>(
         "Auto DJ plays the queue first. When the queue is empty, it picks a song from the library: a weighted "
         "random category that has a song that obeys the separation rules, then the song in it that played least "
@@ -469,18 +483,11 @@ void MainWindow::build_auto_dj(ui::Stack& page) {
         "schedule come in milestone 5.",
         ui::TextRole::caption);
     note.set_wrap(true);
-    page.emplace<ui::Spacer>();
 }
 
-/// Makes the transition editor: the mode, the length, the outro markers and the curve, and the gap killer.
-void MainWindow::build_transition_editor(ui::Stack& page) {
-    auto& row = page.emplace<ui::Stack>(ui::Axis::horizontal, 12.0f);
-    row.set_align(ui::Align::stretch);
-
-    auto& transition = row.emplace<ui::Panel>("Transition");
-    transition.set_flex(1);
-    auto& tbody = transition.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
-    tbody.set_padding(ui::Insets::all(10)).set_align(ui::Align::stretch);
+/// Makes the transition editor: the mode, the length, the outro markers and the curve.
+void MainWindow::build_transition() {
+    auto& tbody = panel_body("transition");
     editor_mode_ = &tbody.emplace<ui::SegmentedControl>(std::vector<std::string>{"Cut", "Linear", "Smooth"},
                                                         static_cast<int>(settings_.crossfade.mode));
     editor_mode_->on_change([this](int i) { set_mode(static_cast<CrossfadeMode>(i)); });
@@ -505,11 +512,11 @@ void MainWindow::build_transition_editor(ui::Stack& page) {
     });
     curve_ = &tbody.emplace<ui::CrossfadeCurve>();
     curve_->set_labels("On air", "Next");
+}
 
-    auto& gaps = row.emplace<ui::Panel>("Gap killer");
-    gaps.set_flex(1);
-    auto& gbody = gaps.set_body(std::make_unique<ui::Stack>(ui::Axis::vertical, 8.0f));
-    gbody.set_padding(ui::Insets::all(10)).set_align(ui::Align::stretch);
+/// Makes the panel of the gap killer: the switch and the level of silence.
+void MainWindow::build_gaps() {
+    auto& gbody = panel_body("gaps");
     gap_box_ = &gbody.emplace<ui::CheckBox>("Remove the silence at the start and the end", settings_.gaps.enabled);
     gap_box_->on_change([this](bool on) {
         GapSettings g = settings_.gaps;
@@ -537,7 +544,6 @@ void MainWindow::build_transition_editor(ui::Stack& page) {
             "last sound. A marker that you set in the song information stays.",
         ui::TextRole::caption);
     gap_note.set_wrap(true);
-    update_transition_editor();
 }
 
 /// Copies the settings into the controls, without a call to their change functions.
@@ -572,15 +578,25 @@ void MainWindow::set_gap_killer(const GapSettings& gaps) {
     save();
 }
 
-/// Makes a page with the name of the view and its plan.
-void MainWindow::build_plan(ui::Stack& page, View view, const char* plan) {
-    dc::app::fill_plan_page(page, std::string(view_name(view)), plan,
+/// Fills the panel with the text of the plan.
+void MainWindow::build_plan(std::string_view panel, const char* plan) {
+    dc::app::fill_plan_page(panel_body(panel), panels_->panel(panel)->title(), plan,
                             "This view is not ready. See docs/roadmap.md for the plan.");
 }
 
-/// Shows the page of the view, and lights its tab.
+/// Finds the view by its id, because the user can move and delete views.
 void MainWindow::show_view(View view) {
-    show_page(static_cast<usize>(view));
+    const std::string id = program_views().at(static_cast<usize>(view)).layout.id();
+    const auto& views = panels_->views();
+    const auto found = std::ranges::find(views, id, [](const auto& v) { return v.layout.id(); });
+    if (found != views.end()) {
+        show_page(static_cast<usize>(found - views.begin()));
+    }
+}
+
+/// Gives the fixed id, for example "requests_decks".
+const std::string& MainWindow::view_id() const {
+    return panels_->layout().id();
 }
 
 /// Reads the tracks of the catalog into the studio. A catalog with no tracks keeps the library of the studio.
