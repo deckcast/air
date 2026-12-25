@@ -29,7 +29,7 @@ A guest or a telephone line must come from an input of a sound card now, for exa
 
 While a channel is on air, the music and the carts go down to the level in the settings (-12 dB by default). They come back when the last channel is off.
 
-"Make the voice clear and even" turns on a high-pass filter at 80 Hz and a compressor for the channel. A limiter keeps the mix below -1 dBFS.
+"Make the voice clear and even" turns on a high-pass filter at 80 Hz and a compressor for the channel. A limiter keeps the mix at 0 dBFS or less. Music without speech goes through it without a change.
 
 ## 3 Headphones
 

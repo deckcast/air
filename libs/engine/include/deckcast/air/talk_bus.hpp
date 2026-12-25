@@ -113,7 +113,7 @@ private:
 /// Mixes the talk channels over a program source. Call render() on the audio thread, and the other functions on the
 /// control thread. The meters are for any thread.
 ///
-/// The steps for each block: the program, the talk-over gain, the talk channels, a limiter at -1 dBFS, the headphone
+/// The steps for each block: the program, the talk-over gain, the talk channels, a limiter at 0 dBFS, the headphone
 /// output, and last the broadcast delay. So the presenter hears the show without the delay.
 class TalkBus final : public audio::AudioSource {
 public:

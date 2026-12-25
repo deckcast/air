@@ -90,12 +90,20 @@ TEST_F(TalkBusTest, Headphones) {
     EXPECT_NEAR(headphones(), 0.6F, 1e-3F) << "The guest is not in the mix two times.";
 }
 
-/// Checks that the mix never goes above -1 dBFS.
+/// Checks that music at full level does not change while nobody speaks.
+TEST_F(TalkBusTest, FullLevelMusicStays) {
+    Constant full{1.0F};
+    TalkBus loud_bus(full, 48000, 2, 48000);
+    EXPECT_NEAR(last_of(loud_bus, 48000), 1.0F, 1e-6F);
+}
+
+/// Checks that the mix never goes above 0 dBFS.
 TEST_F(TalkBusTest, Limits) {
     Constant loud{0.9F};
     ASSERT_TRUE(bus.channel(0).input().add(loud));
     bus.channel(0).set_on(true);
-    EXPECT_LE(run(), 0.8914F);
+    EXPECT_LE(run(), 1.0F);
+    EXPECT_GT(run(), 0.99F);
 }
 
 /// Checks that the program goes out late, and that the headphones do not.

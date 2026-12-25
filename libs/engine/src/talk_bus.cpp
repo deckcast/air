@@ -82,6 +82,8 @@ TalkBus::TalkBus(audio::AudioSource& program, u32 sample_rate, u16 channels, usi
       limiter_(sample_rate, channels_),
       delay_(sample_rate, channels_, max_delay_frames),
       meter_(sample_rate) {
+    // Music at full level must go through without a change, so the limit is 0 dBFS.
+    limiter_.set({.ceiling_db = 0.0});
     for (auto& channel : talk_) {
         channel = std::make_unique<TalkChannel>(sample_rate, max_block_frames_, channels_);
     }
