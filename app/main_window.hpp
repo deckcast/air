@@ -217,6 +217,8 @@ private:
     /// Updates the studio at each tick of the window.
     void on_tick() override { tick(); }
 
+    /// Gives the functions of the window that the panels of the Live talk view use.
+    [[nodiscard]] LiveTalk::Host talk_host();
     /// Writes the faders of the talk mixer some time after the last move.
     void save_faders(s64 now);
 

@@ -106,16 +106,7 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, LiveDesk& desk, SwitchRes
     : dc::app::MainWindow(root, std::move(post)),
       studio_(studio),
       desk_(desk),
-      live_talk_(desk, root,
-                 {.now_ms = [this] { return now_ms(); },
-                  .report = [this](const Result<void>& result) { report(result); },
-                  .tell = [this](std::string text) { set_status(std::move(text)); },
-                  .open_settings = [this] { static_cast<void>(show_settings(TalkPage::kName)); },
-                  .changed =
-                      [this](const TalkSettings& talk) {
-                          settings_.talk = talk;
-                          faders_moved_ms_ = now_ms();
-                      }}),
+      live_talk_(desk, root, talk_host()),
       resolver_(resolver),
       settings_(std::move(settings)),
       settings_file_(std::move(settings_file)),
@@ -145,6 +136,20 @@ MainWindow::MainWindow(ui::Root& root, Studio& studio, LiveDesk& desk, SwitchRes
         resolver_.replace(std::make_shared<KeepResolver>(settings_.keep, clients_()));
         checker_ = std::thread([this] { check_main(); });
     }
+}
+
+/// The constructor of LiveTalk calls none of them, so the window can make the panels before its other members.
+LiveTalk::Host MainWindow::talk_host() {
+    LiveTalk::Host host;
+    host.now_ms = [this] { return now_ms(); };
+    host.report = [this](const Result<void>& result) { report(result); };
+    host.tell = [this](std::string text) { set_status(std::move(text)); };
+    host.open_settings = [this] { static_cast<void>(show_settings(TalkPage::kName)); };
+    host.changed = [this](const TalkSettings& talk) {
+        settings_.talk = talk;
+        faders_moved_ms_ = now_ms();
+    };
+    return host;
 }
 
 /// Stops the check thread. A result that it posts later sees that the window is gone.
