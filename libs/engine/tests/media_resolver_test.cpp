@@ -78,7 +78,8 @@ TEST(KeepResolver, UsesThePathOfThisHost) {
     EXPECT_EQ(http->requests[0].method, "POST");
     EXPECT_EQ(http->requests[0].url, "https://keep.test/api/v1/resolve");
     EXPECT_EQ(http->requests[0].body, R"({"files":[101],"host":7})");
-    EXPECT_EQ(http->requests[0].headers[0].second, "Bearer keep_secret");
+    EXPECT_EQ(http->requests[0].headers,
+              (net::Fields{{"Content-Type", "application/json"}, {"Authorization", "Bearer keep_secret"}}));
 }
 
 /// Checks KeepResolver: downloads when this host has no replica.
@@ -126,21 +127,45 @@ TEST(KeepResolver, OffMeansNoRequests) {
     Track t;
     t.keep_file = 1;
     EXPECT_EQ(r.resolve(t).error().code, ErrorCode::unsupported);
-    EXPECT_FALSE(r.status().online);
     EXPECT_TRUE(http->requests.empty());
 }
 
-/// Checks KeepResolver: status.
-TEST(KeepResolver, Status) {
-    const auto dir = folder("keep-status");
+/// The link shows the version of Keep, and changes to offline when Keep does not answer.
+TEST(KeepLink, Status) {
+    using client::LinkState;
+    const auto settings = keep(folder("keep-status"));
     auto http = std::make_shared<test::FakeHttp>();
     http->add(200, R"({"version":"0.1.0"})");
-    KeepResolver r(keep(dir), http);
-    const auto s = r.status();
-    EXPECT_TRUE(s.online);
-    EXPECT_EQ(s.message, "Keep 0.1.0");
+    http->add(200, "not JSON");
+    KeepLink link(settings, http);
+    EXPECT_EQ(link.check(), LinkState::online);
+    EXPECT_EQ(link.message(), "Keep 0.1.0");
     EXPECT_EQ(http->requests[0].url, "https://keep.test/api/v1/status");
-    EXPECT_FALSE(r.status().online);  // No more responses: no connection.
+    EXPECT_EQ(link.check(), LinkState::online);
+    EXPECT_EQ(link.message(), "Online");
+    EXPECT_EQ(link.check(), LinkState::offline);  // No more responses: no connection.
+}
+
+/// A link that is off sends nothing.
+TEST(KeepLink, Off) {
+    auto settings = keep(folder("keep-link-off"));
+    settings.enabled = false;
+    auto http = std::make_shared<test::FakeHttp>();
+    KeepLink link(settings, http);
+    EXPECT_EQ(link.check(), client::LinkState::off);
+    EXPECT_FALSE(link.path_on_host(1, 7).ok());
+    EXPECT_FALSE(link.download_file(1, settings.cache_folder / "1").ok());
+    EXPECT_TRUE(http->requests.empty());
+}
+
+/// A wrong answer of Keep gives an error, and an item with wrong types is not used.
+TEST(KeepLink, WrongAnswers) {
+    auto http = std::make_shared<test::FakeHttp>();
+    http->add(200, "[]");
+    http->add(200, R"({"items":[1,{"file":"1","path":"/x"},{"file":1,"path":2}]})");
+    KeepLink link(keep(folder("keep-wrong")), http);
+    EXPECT_EQ(link.path_on_host(1, 7).error().code, ErrorCode::parse);
+    EXPECT_EQ(link.path_on_host(1, 7).value(), std::filesystem::path());
 }
 
 }  // namespace

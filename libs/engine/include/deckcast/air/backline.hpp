@@ -9,59 +9,23 @@
 /// the server to stay on air. Milestone 1 has the settings and the state check; the rundown and the
 /// commands come when the API of Backline (phase S1) exists.
 
-#include <deckcast/base/types.hpp>
+#include <deckcast/air/station_link.hpp>
 
 #include <memory>
 #include <string>
-#include <string_view>
-
-namespace dc::net {
-class HttpClient;
-}
 
 namespace dc::air {
 
-/// The connection settings of the station server.
-struct BacklineSettings {
-    bool enabled{false};  ///< Connect to the server.
-    std::string url;      ///< The address of the server, for example "https://backline.station.lan".
-    std::string token;    ///< The token of this studio.
+/// The connection settings of the station server. The token is the token of this studio.
+struct BacklineSettings : client::LinkSettings {
     std::string channel;  ///< The channel that this studio plays, for example "fm".
 };
 
-/// The state of a link to a server.
-enum class LinkState {
-    off,      ///< The link is not configured or turned off.
-    online,   ///< The server answered the last check.
-    offline,  ///< The server did not answer. Air continues on its own.
-};
-
-/// Gives the English name of a state, for example "Online".
-[[nodiscard]] std::string_view to_string(LinkState state) noexcept;
-
-/// The link to Backline. Call it from a worker thread: check() does network I/O.
-class BacklineLink {
+/// The link to Backline. Call check() from a worker thread, because it waits for the network.
+class BacklineLink final : public StationLink {
 public:
     /// Makes the link. The client sends the requests.
-    BacklineLink(BacklineSettings settings, std::shared_ptr<net::HttpClient> client);
-
-    /// Asks the server for its state (GET /api/v1/status) and keeps the result.
-    LinkState check();
-
-    /// Gives the result of the last check.
-    [[nodiscard]] LinkState state() const noexcept { return state_; }
-
-    /// Gives the server version, or the cause of the last failure.
-    [[nodiscard]] const std::string& message() const noexcept { return message_; }
-
-    /// Gives the settings.
-    [[nodiscard]] const BacklineSettings& settings() const noexcept { return settings_; }
-
-private:
-    BacklineSettings settings_;
-    std::shared_ptr<net::HttpClient> client_;
-    LinkState state_{LinkState::off};
-    std::string message_;
+    BacklineLink(const BacklineSettings& settings, std::shared_ptr<net::HttpClient> client);
 };
 
 }  // namespace dc::air

@@ -7,17 +7,20 @@ air_add_library(engine
     src/backline.cpp
     src/crossfade.cpp
     src/gap_killer.cpp
+    src/keep_link.cpp
     src/live_desk.cpp
     src/media_resolver.cpp
     src/program_bus.cpp
     src/queue.cpp
     src/settings.cpp
+    src/station_link.cpp
     src/studio.cpp
     src/talk_bus.cpp
     src/talk_settings.cpp
   DEPS
     deckcast::audio
     deckcast::broadcast
+    deckcast::client
     deckcast::dsp
     deckcast::net
   PRIVATE_DEPS

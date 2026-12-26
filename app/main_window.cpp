@@ -1065,12 +1065,12 @@ void MainWindow::check_main() {
         const Settings settings = check_settings_;
         lock.unlock();
         auto client = clients_();
-        KeepResolver keep(settings.keep, client);
-        const KeepStatus k = keep.status();
-        BacklineLink link(settings.backline, client);
-        link.check();
-        std::string keep_text = settings.keep.enabled ? (k.online ? k.message : "Offline") : "Off";
-        std::string backline_text = std::string(to_string(link.state()));
+        KeepLink keep(settings.keep, client);
+        const client::LinkState keep_state = keep.check();
+        BacklineLink backline(settings.backline, client);
+        std::string keep_text =
+            keep_state == client::LinkState::online ? keep.message() : std::string(to_string(keep_state));
+        std::string backline_text = std::string(to_string(backline.check()));
         post_([this, alive = alive_, keep_text, backline_text] {
             if (alive->load()) {
                 set_link_states(keep_text, backline_text);
