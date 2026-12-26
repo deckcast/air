@@ -46,6 +46,10 @@ include(AirLibrary)
 if(AIR_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
+  # The allocation counter of core. Core makes its own target only when it builds its tests.
+  add_library(air_testing STATIC external/core/libs/testing/src/alloc_guard.cpp)
+  target_include_directories(air_testing PUBLIC external/core/libs/testing/include)
+  target_link_libraries(air_testing PUBLIC deckcast::base)
 endif()
 
 add_subdirectory(libs/engine)
@@ -70,4 +74,6 @@ if(AIR_BUILD_APP)
     PRODUCT air
     VERSION ${PROJECT_VERSION}
     COMMENT "Radio automation, live assist and streaming")
+  # macOS asks the person before the program can use a microphone.
+  dc_use_microphone(deckcast-air "Air uses the microphone to put you and your guests on air.")
 endif()

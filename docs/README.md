@@ -8,4 +8,5 @@
 | [library.md](library.md) | The shared music library: tracks, cue markers and the play log |
 | [connections.md](connections.md) | The media server (DeckCast Keep) and the station server (DeckCast Backline) |
 | [window.md](window.md) | The window program: views, menus, shortcuts, options and the settings file |
+| [live-talk.md](live-talk.md) | The Live talk view: the inputs, the talk mixer, the headphones, the broadcast delay and the guests |
 | [roadmap.md](roadmap.md) | The milestones and what each one contains |

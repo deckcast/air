@@ -18,9 +18,15 @@ struct WindowTest : ::testing::Test {
     ui::Root root{ui::Theme::make(ui::Product::air, ui::Mode::dark)};
     SwitchResolver resolver{std::make_shared<LocalResolver>()};
     Studio studio{StudioConfig{}, resolver, demo_opener()};
+    LiveDesk desk{{.backend = audio::Backend::null}, studio.output()};
     std::deque<std::function<void()>> posted;
-    MainWindow window{root,       studio, resolver,
-                      Settings{}, {},     [this](std::function<void()> fn) { posted.push_back(std::move(fn)); },
+    MainWindow window{root,
+                      studio,
+                      desk,
+                      resolver,
+                      Settings{},
+                      {},
+                      [this](std::function<void()> fn) { posted.push_back(std::move(fn)); },
                       {}};
 
     /// Lays out and paints the window, so that the test also covers the paint code.
@@ -242,7 +248,8 @@ TEST_F(WindowTest, CatalogFillsLibraryAndLogsPlays) {
     // A new window (a restart) fills the rotation history from Air's play log.
     ui::Root other_root{ui::Theme::make(ui::Product::air, ui::Mode::dark)};
     Studio restarted{StudioConfig{}, resolver, demo_opener()};
-    MainWindow again{other_root, restarted, resolver, Settings{}, {}, [](std::function<void()>) {}, {}};
+    LiveDesk other_desk{{.backend = audio::Backend::null}, restarted.output()};
+    MainWindow again{other_root, restarted, other_desk, resolver, Settings{}, {}, [](std::function<void()>) {}, {}};
     again.set_catalog(catalog.get());
     const s64 played_at = plays.value()[0].played_at_ms;
     EXPECT_FALSE(restarted.rotation().allowed(rotation_item(edited), played_at + 1));
@@ -322,6 +329,79 @@ TEST_F(WindowTest, OnAirAlwaysShows) {
     EXPECT_LT(visible_parts(1100), all);
     (void)visible_parts(900);
     EXPECT_EQ(visible_parts(1440), all);
+}
+
+/// Finds a button by its text, or gives nullptr.
+ui::Button* find_button(ui::Widget& from, std::string_view text) {
+    for (const auto& child : from.children()) {
+        if (auto* button = dynamic_cast<ui::Button*>(child.get()); button != nullptr && button->text() == text) {
+            return button;
+        }
+        if (ui::Button* found = find_button(*child, text)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/// Clicks a button with the keyboard.
+void press(ui::Root& root, ui::Button* button) {
+    ASSERT_NE(button, nullptr);
+    root.set_focus(button);
+    ui::KeyEvent e;
+    e.key = ui::Key::enter;
+    static_cast<void>(root.dispatch(e));
+}
+
+/// Checks WindowTest: without inputs, the microphone command tells the person what to do.
+TEST_F(WindowTest, LiveTalkWithoutInputs) {
+    window.show_view(View::live_talk);
+    paint();
+    EXPECT_NE(find_button(*root.content(), "Set up the inputs..."), nullptr);
+    EXPECT_TRUE(ctrl('m'));
+    EXPECT_NE(window.status_text().find("no host microphone"), std::string::npos);
+    EXPECT_TRUE(ctrl('k'));
+    EXPECT_FALSE(window.status_text().empty());
+}
+
+/// Checks WindowTest: the microphone, a guest and a caller go on air, and a dump works.
+TEST_F(WindowTest, LiveTalkRunsAShow) {
+    s64 now = 1'700'000'000'000;
+    window.set_wall_clock([&now] { return std::chrono::system_clock::time_point(std::chrono::milliseconds(now)); });
+    window.set_talk(demo_talk());
+    EXPECT_EQ(window.settings().talk.inputs.size(), 5U);
+    window.show_view(View::live_talk);
+    window.tick();
+    paint();
+    ASSERT_TRUE(desk.connected(0)) << "The null device is the default device.";
+    EXPECT_FALSE(window.commands().checked("live.mic"));
+    EXPECT_TRUE(ctrl('m'));
+    EXPECT_TRUE(window.commands().checked("live.mic"));
+    window.tick();
+    paint();
+
+    // The first Ready button is that of Guest 1.
+    press(root, find_button(*root.content(), "Ready"));
+    window.tick();
+    press(root, find_button(*root.content(), "Put on air"));
+    EXPECT_TRUE(desk.on(1));
+
+    ASSERT_TRUE(desk.set_ready(3, now).ok());
+    EXPECT_FALSE(desk.set_on(3, true, now).ok()) << "A caller needs the delay.";
+    press(root, find_button(*root.content(), "Build"));
+    now += 200'000;
+    window.tick();
+    EXPECT_TRUE(desk.set_on(3, true, now).ok());
+    EXPECT_TRUE(ctrl('k'));
+    EXPECT_NE(window.status_text().find("7.0 s"), std::string::npos) << window.status_text();
+}
+
+/// Checks WindowTest: the settings window has the page of the Live talk view.
+TEST_F(WindowTest, LiveTalkSettings) {
+    paint();
+    EXPECT_TRUE(window.commands().run("live.settings"));
+    EXPECT_EQ(root.popup_count(), 1U);
+    paint();
 }
 
 }  // namespace

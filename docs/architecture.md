@@ -15,8 +15,9 @@ The engine has no user interface, so that a later headless radio engine for Deck
 
 | Library | Use in Air |
 | --- | --- |
-| `dc_audio` | `Player` for each deck, `AudioOutput` for the sound card, `open_file_reader` to read audio files with FFmpeg. |
-| `dc_dsp` | The fade curves of the transitions, and `PeakMeter` for the meters. |
+| `dc_audio` | `Player` for each deck, `AudioOutput` for the sound card and the headphones, `AudioInput` and `InputBuffer` for the microphones, `open_file_reader` to read audio files with FFmpeg. |
+| `dc_dsp` | The fade curves of the transitions, `PeakMeter` for the meters, and `StretchDelay` for the broadcast delay. |
+| `dc_broadcast` | The rotation, the clocks, the length of the broadcast delay and the rules for the guests. |
 | `dc_library`, `dc_db` | The shared music library database: tracks, tags, cues and the play history. |
 | `dc_client` | The links to DeckCast Keep and DeckCast Backline: the settings, the token, the state and the errors. |
 | `dc_net` | The HTTP client for these links. |
@@ -28,7 +29,8 @@ The engine has no user interface, so that a later headless radio engine for Deck
 | Thread | Work |
 | --- | --- |
 | UI thread | The window, and the automation of the studio (`Studio::tick`), 30 times each second. The catalog (the music library database) is used only on this thread. |
-| Audio thread | `ProgramBus::render`: it mixes the decks. It does not allocate, lock, wait or do I/O. |
+| Audio thread | `TalkBus::render`: it calls `ProgramBus::render`, which mixes the decks, and adds the talk channels and the delay. It does not allocate, lock, wait or do I/O. |
+| Threads of the inputs and the headphones | Each device has its own audio thread. An `InputBuffer` moves the audio to or from the audio thread of the program. |
 | Loader thread of the studio | It finds the file of each item (`MediaResolver`) and opens it. A download from Keep runs here. The gap killer reads the ends of the file here. |
 | Loader thread of each player | It reads the audio before it is necessary (core `Player`). |
 | Check thread of the window | It asks Keep and Backline for their state each 30 seconds. |
