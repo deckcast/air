@@ -105,7 +105,11 @@ When no song has a category with a weight, the studio ignores the weights for on
 
 `SegmentTimer` counts down one segment of a show, for example a talk break of 2 minutes. A negative remaining time is the overrun. `SegmentTimer`, `ms_to_top_of_hour()` and `format_clock()` are in the `dc_broadcast` library of core. They and `format_duration()` give the values of the studio clock.
 
-## 8 Benchmarks
+## 8 Live talk
+
+`LiveDesk` and `TalkBus` add the microphones, the guests and the broadcast delay to the program. See [live-talk.md](live-talk.md).
+
+## 9 Benchmarks
 
 `air_engine_bench` measures the hot paths. In a release build on a 4-core cloud computer, the program bus renders 256 stereo frames with a crossfade and a cart in about 4 µs, and the rotation picks from 20,000 songs in less than 1 µs. The index of 20,000 songs takes about 4 ms after each change of the library. The gap killer reads the ends of a 4-minute item in about 0.85 ms.
 
