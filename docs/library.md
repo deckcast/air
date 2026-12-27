@@ -11,7 +11,7 @@ At start, Air finds the database with the profile of the suite (`dc::db::find_pr
 3. the profile file of the user, then the profile file for all users,
 4. the default SQLite file `deckcast.sqlite` in the user data folder.
 
-Thus Air, Floor, Ripper and Label use the same tracks. When the database does not open, Air starts with an empty library in memory and writes the error to the standard error output. With `--demo`, Air does not open the database.
+Thus Air, Floor, Dub and Label use the same tracks. When the database does not open, Air starts with an empty library in memory and writes the error to the standard error output. With `--demo`, Air does not open the database.
 
 ## 2 Tracks
 
